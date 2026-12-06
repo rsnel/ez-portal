@@ -194,6 +194,9 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 	--uur: 1.6em;
 	/* one line of text is 10 minutes (PX_PER_MINUTE = 1.5 in index.php) */
 	line-height: 15px;
+	/* horizontal room between lessons next to each other, and between the
+	   lessons and the column lines */
+	--tussenruimte: 2px;
 	grid-template-columns: calc(var(--tijd) + var(--kolommen, 1) * var(--uur)) repeat(5, minmax(0, 1fr));
 	border: 1px solid black;
 }
