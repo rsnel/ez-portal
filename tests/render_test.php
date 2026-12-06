@@ -7,17 +7,17 @@ date_default_timezone_set('Europe/Amsterdam');
 function fatal($s) { throw new Exception($s); }
 function config($k) {
 	if ($k == 'TIME_AXIS_GROUPS') return getenv('AXIS') ? '1,2,3|4,5,6' : '';
+	if ($k == 'TIME_AXIS_BREAKS') return '10:W,20:K,30:G';
 	return ($k == 'TEACHERS_UPPERCASE' || $k == 'GROUPS_UPPERCASE') ? (getenv('UPPER') ? 'true' : 'false') : ''; }
-// lessons of the whole week for the time axis (AXIS=1): onderbouw and
-// bovenbouw share 8:30, 9:20 and 12:40, the rest differs
+// lessons of the whole week for the time axis (AXIS=1): OVC times, onderbouw
+// and bovenbouw differ between 9:50 and 13:20
 function db_all_assoc($q) {
-	$ob = array(1 => '8:30', '9:20', '10:30', '11:20', '12:40', '13:30', '14:40', '15:30', '16:20');
-	$bb = array(1 => '8:30', '9:20', '10:10', '11:00', '12:40', '13:40', '14:30', '15:20');
+	$ob = array(1 => '8:30', '9:10', '10:10', '10:50', '11:30', '12:40', '13:20', '14:10', '14:50', '15:30');
+	$bb = array(1 => '8:30', '9:10', '9:50', '10:50', '11:30', '12:10', '13:20', '14:10', '14:50', '15:30');
 	$rows = array();
 	foreach (array(array($ob, '1a1'), array($bb, '5v.wisb1')) as $set) foreach ($set[0] as $u => $hm) {
 		list($h, $m) = explode(':', $hm);
-		$rows[] = array('u' => $u, 't' => 3600*$h + 60*$m, 'groups' => $set[1], 'n' => 10);
-		$rows[] = array('u' => $u, 't' => 3600*$h + 60*$m + 300, 'groups' => $set[1], 'n' => 1); // outlier
+		$rows[] = array('u' => $u, 't' => 3600*$h + 60*$m, 'd' => 2400, 'groups' => $set[1], 'n' => 10);
 	}
 	return $rows;
 }
@@ -29,7 +29,7 @@ $common = file_get_contents("$repo/common.php");
 preg_match('/function isodayname.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_teacher.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_group.*?\n}\n/s', $common, $m); eval($m[0]);
-foreach (array('time_axis_columns', 'time_axis_column_label', 'time_axis_slots', 'subject_renames', 'subject_spelling', 'subject_base', 'group_subject_base', 'split_group', 'display_subject', 'stored_name_candidates') as $fn) { preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $common, $m); eval($m[0]); }
+foreach (array('time_axis_columns', 'time_axis_column_label', 'time_axis_breaks', 'time_axis_entries', 'subject_renames', 'subject_spelling', 'subject_base', 'group_subject_base', 'split_group', 'display_subject', 'stored_name_candidates') as $fn) { preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $common, $m); eval($m[0]); }
 $a = strpos($common, '// which versions are shown in the basisrooster');
 $b = strpos($common, 'function master_query(');
 eval(substr($common, $a, $b - $a));
@@ -48,14 +48,15 @@ $entity_name = '153'; $entity_type = 'LOKAAL'; $entity_multiple = 0;
 $empty_egrp_id = 1;
 $thismonday = mktime(0, 0, 0, 12, 7, 2026);
 
-$slot = array(1 => '8:30', '9:20', '10:30', '11:20', '12:40', '13:30', '14:40', '15:30', '16:20');
+// OVC bovenbouw times
+$slot = array(1 => '8:30', '9:10', '9:50', '10:50', '11:30', '12:10', '13:20', '14:10', '14:50', '15:30');
 function sec($hm) { list($h, $m) = explode(':', $hm); return 3600*$h + 60*$m; }
 $id = 0; $data = array();
 function les($d, $u, $groups, $teachers, $o = array()) {
 	global $id, $data, $slot;
 	$id++;
 	$row = array('f_aid' => $id, 'zid' => 1000 + $id, 'f_azid' => 5000 + $id,
-		'f_d' => $d, 'f_u' => $u, 'f_t' => $u ? sec($slot[$u]) : 0, 'f_dur' => 3000,
+		'f_d' => $d, 'f_u' => $u, 'f_t' => $u ? sec($slot[$u]) : 0, 'f_dur' => 2400,
 		'f_s' => 'normal', 'f_new' => 0, 'f_changed' => '', 'f_change' => '',
 		'f_groups' => $groups, 'f_subjects' => '', 'f_teachers' => $teachers, 'f_locations' => '153',
 		'f_base_students_egrp_id' => 2, 'f_week_students_egrp_id' => 2,

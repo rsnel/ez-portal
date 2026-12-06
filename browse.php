@@ -228,6 +228,7 @@ function student_stamklassen($sisy_id) {
 function page_sisy($sisy_id) {
 	$sisy = get_sisy($sisy_id);
 	require_allowed($sisy);
+	config_project($sisy_id);
 	$names = show_names($sisy);
 
 	$weeks = db_all_assoc(<<<EOQ
@@ -417,6 +418,7 @@ function page_week($week_id) {
 		EOQ, $week_id);
 	if (!$week) fatal("week $week_id bestaat niet");
 	require_allowed($week);
+	config_project($week['sisy_id']);
 
 	$roosters = db_all_assoc(<<<EOQ
 		SELECT rooster_id, WKTM(rooster_lastModified) last_modified, rooster_type,

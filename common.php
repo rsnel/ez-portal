@@ -30,6 +30,7 @@ $config_defaults = array(
 	'GROUPS_UPPERCASE' => 'false',
 	'SUBJECTS_SPELLING' => '',
 	'TIME_AXIS_GROUPS' => '',
+	'TIME_AXIS_BREAKS' => '10:W,20:K,30:G',
 	'ROOMS_SECONDARY_BRANCHES' => 'true',
 	'APPOINTMENT_EXTRA_FIELDS' => 'changeDescription,timeChanged,locationChanged,teacherChanged,groupChanged,locations'
 );
@@ -62,10 +63,22 @@ require_once($config_file);
 require_once('db.php');
 require_once('pairs.php');
 
+// does the table config have the column sisy_id (settings per roosterproject,
+// sql/migrations/2026-12-06-config-per-project.sql)?
+function config_has_projects() {
+	static $has = NULL;
+	if ($has === NULL) $has = (bool)db_single_field(<<<EOQ
+		SELECT COUNT(*) FROM information_schema.columns
+		WHERE table_schema = DATABASE() AND table_name = 'config' AND column_name = 'sisy_id'
+		EOQ);
+	return $has;
+}
+
 function get_config() {
 	global $config_defaults;
 
-	$config_local = db_all_assoc_rekey("SELECT config_key, config_value FROM config");
+	$config_local = db_all_assoc_rekey("SELECT config_key, config_value FROM config".
+		(config_has_projects() ? " WHERE sisy_id IS NULL" : ''));
 
 	foreach ($config_defaults as $key => $value) {
 		if (!array_key_exists($key, $config_local)) {
@@ -77,14 +90,37 @@ function get_config() {
 	return $config_local;
 }
 
+// the roosterproject (sisy_id) whose own settings override the global ones,
+// set by the pages once they know which project they show
+$config_project_id = NULL;
+
+function config_project($sisy_id) {
+	$GLOBALS['config_project_id'] = $sisy_id;
+}
+
+// settings of a roosterproject (key => value)
+function project_config($sisy_id) {
+	static $cache = array();
+	if (!config_has_projects()) return array();
+	if (!isset($cache[$sisy_id])) $cache[$sisy_id] = db_all_assoc_rekey(
+		'SELECT config_key, config_value FROM config WHERE sisy_id = ?', $sisy_id);
+	return $cache[$sisy_id];
+}
+
 function config($key) {
-	global $config;
+	global $config, $config_project_id;
 	static $config_static;
 
 	// is this key in the static config? these
 	// values can be accessed without database access
 	// and they can't be overwritten by the database
 	if (isset($config[$key])) return $config[$key];
+
+	// a setting of the current roosterproject wins over the global one
+	if ($config_project_id) {
+		$project = project_config($config_project_id);
+		if (array_key_exists($key, $project)) return $project[$key];
+	}
 
 	if (!isset($config_static)) $config_static = get_config();
 
@@ -930,48 +966,81 @@ function time_axis_column_label($years) {
 	return implode(',', $years);
 }
 
-// the start time of every lesson period per column of the time axis, from all
-// lessons of the basisrooster in this week and version (not only the shown
-// ones, so that the axis is the same everywhere); a lesson belongs to a
-// column by the year of its first group (the digits at the start of the
-// name: 4h.wismp3 is year 4); returns array(column => array(timeSlot => start))
-function time_axis_slots($week_id, $rooster_version, $cols) {
+// the labels of breaks by their length in minutes, from config TIME_AXIS_BREAKS,
+// e.g. '10:W,20:K,30:G'; returns array(seconds => label)
+function time_axis_breaks() {
+	$breaks = array();
+	foreach (explode(',', config('TIME_AXIS_BREAKS')) as $b) {
+		$parts = explode(':', $b, 2);
+		if (count($parts) == 2 && (int)trim($parts[0]) > 0)
+			$breaks[60*(int)trim($parts[0])] = trim($parts[1]);
+	}
+	return $breaks;
+}
+
+// the time axis per column (group of years), inferred from all lessons of
+// the basisrooster in this week and version (not only the shown ones, so the
+// axis is the same everywhere); a lesson belongs to a column by the year of
+// its first group (the digits at the start of the name: 4h.wismp3 is year 4)
+// - the start of every lesson period is its most common start time
+// - the length of a lesson is the most common length in that column
+// - a gap between the end of a period and the start of the next one is a
+//   break, labelled by its length (TIME_AXIS_BREAKS: K, G, W); gaps of other
+//   lengths are not shown
+// returns array(column => array(start => label)), sorted by start
+function time_axis_entries($week_id, $rooster_version, $cols) {
 	$year2col = array();
 	foreach ($cols as $c => $years) foreach ($years as $y) $year2col[$y] = $c;
 
 	$rows = db_all_assoc(<<<EOQ
 		SELECT a.appointment_timeSlot u, TIME_TO_SEC(a.appointment_time) t,
-			a.groups, COUNT(*) n
+			a.appointment_duration d, a.groups, COUNT(*) n
 		FROM log AS l
 		JOIN appointments AS a USING (appointment_id)
 		WHERE l.week_id = ? AND l.rooster_version_created <= ?
 		AND l.rooster_version_deleted > ? AND a.appointment_timeSlot > 0
 		AND l.appointment_state != 'new' AND NOT l.appointment_new
 		AND a.groups != ''
-		GROUP BY a.appointment_timeSlot, a.appointment_time, a.groups
+		GROUP BY a.appointment_timeSlot, a.appointment_time, a.appointment_duration, a.groups
 		EOQ, $week_id, $rooster_version, $rooster_version);
 
-	$counts = array();
+	$starts = array();	// column => timeSlot => start => count
+	$durations = array();	// column => duration => count
 	foreach ($rows as $r) {
 		if (!preg_match('/^(\d+)/', $r['groups'], $m)) continue;
 		if (!isset($year2col[(int)$m[1]])) continue;
 		$c = $year2col[(int)$m[1]];
-		if (!isset($counts[$c][$r['u']][$r['t']])) $counts[$c][$r['u']][$r['t']] = 0;
-		$counts[$c][$r['u']][$r['t']] += $r['n'];
+		if (!isset($starts[$c][$r['u']][$r['t']])) $starts[$c][$r['u']][$r['t']] = 0;
+		$starts[$c][$r['u']][$r['t']] += $r['n'];
+		if (!isset($durations[$c][$r['d']])) $durations[$c][$r['d']] = 0;
+		$durations[$c][$r['d']] += $r['n'];
 	}
 
-	// the most common start time of every lesson period
-	$slots = array();
+	$break_labels = time_axis_breaks();
+	$entries = array();
 	foreach ($cols as $c => $years) {
-		$slots[$c] = array();
-		if (!isset($counts[$c])) continue;
-		foreach ($counts[$c] as $u => $starts) {
-			arsort($starts);
-			$slots[$c][$u] = (int)array_key_first($starts);
+		$entries[$c] = array();
+		if (!isset($starts[$c])) continue;
+		$slots = array();
+		foreach ($starts[$c] as $u => $list) {
+			arsort($list);
+			$slots[$u] = (int)array_key_first($list);
 		}
-		ksort($slots[$c]);
+		ksort($slots);
+		arsort($durations[$c]);
+		$length = (int)array_key_first($durations[$c]);
+
+		$prev_end = NULL;
+		foreach ($slots as $u => $start) {
+			if ($prev_end !== NULL && $start > $prev_end &&
+					isset($break_labels[$start - $prev_end]))
+				$entries[$c][$prev_end] = $break_labels[$start - $prev_end];
+			$entries[$c][$start] = (string)$u;
+			$prev_end = $start + $length;
+		}
+		ksort($entries[$c]);
 	}
-	return $slots;
+	return $entries;
 }
 
 // renames of subjects for display, from the table subject_renames:

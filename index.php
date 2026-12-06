@@ -154,6 +154,9 @@ $participations_version = $pversion_info['version'];
 
 $thismonday = $weeks[$week_id]['monday_unix_timestamp'];
 $sisy_id = $weeks[$week_id]['sisy_id'];
+
+// settings of this roosterproject override the global ones
+config_project($sisy_id);
 $school = $weeks[$week_id]['sisy_school'];
 $project = $weeks[$week_id]['sisy_project'];
 $no_bos = db_single_field("SELECT COUNT(bos_id) FROM boss WHERE sisy_id = ?", $sisy_id);
@@ -444,7 +447,8 @@ function add_lv(&$info, $lesgroepen, $vak) {
 }
 
 // pixels per minute in the schedule
-define('PX_PER_MINUTE', 1.2);
+// one line of text (15px, see #rooster.tijden in css/style.css) is 10 minutes
+define('PX_PER_MINUTE', 1.5);
 
 function px($seconds) {
 	return (int)round($seconds/60*PX_PER_MINUTE);
@@ -715,22 +719,22 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 	$axis_cols = time_axis_columns();
 	if (count($axis_cols)) {
 		$axis_labels = array_map('time_axis_column_label', $axis_cols);
-		$axis_slots = time_axis_slots($week_id, $rooster_version, $axis_cols);
+		$axis_entries = time_axis_entries($week_id, $rooster_version, $axis_cols);
 	} else {
 		$axis_labels = array('');
-		$axis_slots = array(0 => array());
+		$axis_entries = array(0 => array());
 		foreach ($slot_starts as $u => $starts) {
 			arsort($starts);
-			$axis_slots[0][$u] = (int)array_key_first($starts);
+			$axis_entries[0][(int)array_key_first($starts)] = (string)$u;
 		}
-		ksort($axis_slots[0]);
+		ksort($axis_entries[0]);
 	}
 	$ncols = count($axis_labels);
 
-	// per start time: the lesson period number in every column (or NULL)
+	// per start time: the label (lesson period or break) in every column
 	$axis = array();
-	foreach ($axis_slots as $c => $slots)
-		foreach ($slots as $u => $start) $axis[$start][$c] = $u;
+	foreach ($axis_entries as $c => $entries)
+		foreach ($entries as $start => $label) $axis[$start][$c] = $label;
 	ksort($axis);
 
 	// vertical range: from the earliest to the latest thing on the screen
@@ -765,7 +769,9 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 			$span = 1;
 			while ($u !== NULL && $c + $span < $ncols && isset($axis[$t][$c + $span]) &&
 				$axis[$t][$c + $span] == $u) $span++;
-			if ($u !== NULL) $axis_html[] = '<div class="tijdlabel uur" style="top: '.$top.
+			// breaks (K, G, W) look different from lesson periods
+			if ($u !== NULL) $axis_html[] = '<div class="tijdlabel uur'.
+				(ctype_digit($u) ? '' : ' pauze').'" style="top: '.$top.
 				'px; left: calc(var(--tijd) + '.$c.' * var(--uur)); width: calc('.$span.
 				' * var(--uur))">'.$u.'</div>';
 			$c += $span;

@@ -91,6 +91,7 @@ CREATE TABLE `boss` (
 
 CREATE TABLE `config` (
   `config_id` int(11) NOT NULL,
+  `sisy_id` int(11) DEFAULT NULL,
   `config_key` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
   `config_value` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
