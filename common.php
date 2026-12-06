@@ -28,6 +28,7 @@ $config_defaults = array(
 	'RESPECT_HOLIDAYS' => 'true',
 	'TEACHERS_UPPERCASE' => 'false',
 	'GROUPS_UPPERCASE' => 'false',
+	'SUBJECTS_SPELLING' => '',
 	'ROOMS_SECONDARY_BRANCHES' => 'true',
 	'APPOINTMENT_EXTRA_FIELDS' => 'changeDescription,timeChanged,locationChanged,teacherChanged,groupChanged,locations'
 );
@@ -906,19 +907,117 @@ function display_teacher($names) {
 	return htmlenc(strtoupper(html_entity_decode($names, ENT_QUOTES, 'UTF-8')));
 }
 
-// how stamklassen (1A1), lesgroepen (1A.du1) and afdelingen (1A) are shown,
-// a single name or a comma separated list; with config GROUPS_UPPERCASE = true
-// the part before the first dot is shown in capitals, the subject after the
-// dot is left alone; only what is shown changes, like display_teacher()
-function display_group($names) {
-	if (config('GROUPS_UPPERCASE') != 'true') return $names;
+// renames of subjects for display, from the table subject_renames:
+// subject_from (the subject as it is in Zermelo, e.g. wism+), group_from
+// (how the subject is written in the names of lesgroepen, e.g. wismp in
+// 4h.wismp3, may be NULL) and subject_to (how both are shown, e.g. wism);
+// returns array('subject' => from => to, 'group' => from => to, 'reverse' =>
+// lowercase to => array(subject_from, group_from)), all keys in lower case
+function subject_renames() {
+	static $renames = NULL;
+	if ($renames !== NULL) return $renames;
+	$renames = array('subject' => array(), 'group' => array(), 'reverse' => array());
+	// the table is optional (sql/migrations/2026-12-06-subject_renames.sql)
+	if (!db_single_field(<<<EOQ
+		SELECT COUNT(*) FROM information_schema.tables
+		WHERE table_schema = DATABASE() AND table_name = 'subject_renames'
+		EOQ)) return $renames;
+	foreach (db_all_assoc('SELECT subject_from, group_from, subject_to FROM subject_renames') as $r) {
+		$renames['subject'][strtolower($r['subject_from'])] = $r['subject_to'];
+		if ($r['group_from'] != '') $renames['group'][strtolower($r['group_from'])] = $r['subject_to'];
+		$renames['reverse'][strtolower($r['subject_to'])] = array($r['subject_from'], $r['group_from']);
+	}
+	return $renames;
+}
+
+// the spelling of a subject from config SUBJECTS_SPELLING, a comma separated
+// list like 'wisA,wisB,wisT': a subject that equals one of them (ignoring case)
+// is written like that
+function subject_spelling($subject) {
+	static $spelling = NULL;
+	if ($spelling === NULL) {
+		$spelling = array();
+		foreach (explode(',', config('SUBJECTS_SPELLING')) as $s)
+			if (trim($s) != '') $spelling[strtolower(trim($s))] = trim($s);
+	}
+	$key = strtolower($subject);
+	return isset($spelling[$key]) ? $spelling[$key] : $subject;
+}
+
+// the subject as it is shown, without spelling (for comparing)
+function subject_base($subject) {
+	$renames = subject_renames();
+	$key = strtolower($subject);
+	return isset($renames['subject'][$key]) ? $renames['subject'][$key] : $subject;
+}
+
+// the subject part of a lesgroep name as it is shown, without spelling;
+// merged lesgroepen (wisa+wisb) are done part by part
+function group_subject_base($part) {
+	$renames = subject_renames();
+	$key = strtolower($part);
+	if (isset($renames['group'][$key])) return $renames['group'][$key];
+	if (strpos($part, '+') !== false && strlen($part) > 1 && substr($part, -1) != '+')
+		return implode('+', array_map('group_subject_base', explode('+', $part)));
+	return $part;
+}
+
+// split a group name in prefix, subject part and number: 4h.wismp3 gives
+// array('4h', 'wismp', '3'); a name without a dot gives array(name, NULL, '')
+function split_group($name) {
+	$dot = strpos($name, '.');
+	if ($dot === false) return array($name, NULL, '');
+	preg_match('/^(.*?)(\d*)$/', substr($name, $dot + 1), $m);
+	return array(substr($name, 0, $dot), $m[1], $m[2]);
+}
+
+// how subjects are shown (a single subject or a comma separated list, with or
+// without the leading '/' of subject entities): renamed (subject_renames) and
+// spelled (SUBJECTS_SPELLING); only what is shown changes, see display_teacher()
+function display_subject($names) {
 	$out = array();
 	foreach (explode(',', html_entity_decode($names, ENT_QUOTES, 'UTF-8')) as $name) {
-		$dot = strpos($name, '.');
-		$out[] = ($dot === false) ? strtoupper($name) :
-			strtoupper(substr($name, 0, $dot)).substr($name, $dot);
+		$slash = (substr($name, 0, 1) == '/') ? '/' : '';
+		if ($slash) $name = substr($name, 1);
+		$out[] = $slash.subject_spelling(subject_base($name));
 	}
 	return htmlenc(implode(',', $out));
+}
+
+// how stamklassen (1A1), lesgroepen (1A.du1) and afdelingen (1A) are shown,
+// a single name or a comma separated list; with config GROUPS_UPPERCASE = true
+// the part before the first dot is shown in capitals; the subject after the
+// dot is renamed (subject_renames, group_from) and spelled (SUBJECTS_SPELLING);
+// only what is shown changes, like display_teacher()
+function display_group($names) {
+	$upper = (config('GROUPS_UPPERCASE') == 'true');
+	$out = array();
+	foreach (explode(',', html_entity_decode($names, ENT_QUOTES, 'UTF-8')) as $name) {
+		list($prefix, $subject, $number) = split_group($name);
+		if ($upper) $prefix = strtoupper($prefix);
+		if ($subject === NULL) $out[] = $prefix;
+		else $out[] = $prefix.'.'.implode('+', array_map('subject_spelling',
+			explode('+', group_subject_base($subject)))).$number;
+	}
+	return htmlenc(implode(',', $out));
+}
+
+// the stored names that a name typed by the user (as it is shown) can mean,
+// so that '4H.wism3' finds 4h.wismp3 and '/wism' finds /wism+ (the database
+// compares without case, so only renames matter here)
+function stored_name_candidates($q) {
+	$renames = subject_renames();
+	$out = array();
+	if (substr($q, 0, 1) == '/') {
+		$key = strtolower(substr($q, 1));
+		if (isset($renames['reverse'][$key])) $out[] = '/'.$renames['reverse'][$key][0];
+		return $out;
+	}
+	list($prefix, $subject, $number) = split_group($q);
+	if ($subject !== NULL && isset($renames['reverse'][strtolower($subject)]) &&
+			$renames['reverse'][strtolower($subject)][1] != '')
+		$out[] = $prefix.'.'.$renames['reverse'][strtolower($subject)][1].$number;
+	return $out;
 }
 
 function capitalize_teacher($name) {

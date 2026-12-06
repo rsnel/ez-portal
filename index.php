@@ -189,7 +189,19 @@ else $_GET['q'] = trim($_GET['q']);
 
 $qs = explode(',', $_GET['q']);
 
-$result = db_single_row("SELECT * FROM entities WHERE entity_name = ?", $qs[0]);
+// find an entity by the name that was typed, which can be a name as it is
+// shown (renamed subjects, see stored_name_candidates())
+function find_entity($name) {
+	$result = db_single_row("SELECT * FROM entities WHERE entity_name = ?", $name);
+	if ($result) return $result;
+	foreach (stored_name_candidates($name) as $alt) {
+		$result = db_single_row("SELECT * FROM entities WHERE entity_name = ?", $alt);
+		if ($result) return $result;
+	}
+	return NULL;
+}
+
+$result = find_entity($qs[0]);
 if ($qs[0] == '*') {
 	$entity_type = '*';
 	$entity_name = '*';
@@ -269,7 +281,7 @@ $entity_multiple = 0;
 
 while (array_shift($qs) && count($qs)) {
 	// we hebben extra dingen met komma's
-	$result = db_single_row('SELECT entity_type, entity_id, entity_name FROM entities WHERE entity_name = ?', trim($qs[0]));
+	$result = find_entity(trim($qs[0]));
 	if ($result && ( $entity_type == $result['entity_type'] ||
 		( $entity_type == 'STAMKLAS' && $result['entity_type'] == 'LESGROEP' ) ||
 		( $entity_type == 'LESGROEP' && $result['entity_type'] == 'STAMKLAS'))) { // gevonden
@@ -358,8 +370,8 @@ case 'PERSOON':
 	}
 	break;
 case 'VAK':
-	if ($entity_multiple) $type = 'vakken '.$entity_name;
-	else $type = 'vak '.$entity_name;
+	if ($entity_multiple) $type = 'vakken '.display_subject($entity_name);
+	else $type = 'vak '.display_subject($entity_name);
 	$data = master_query($entity_id, 'subjects', $rooster_version,
 		$participations_version, $week_id, $estgrps_id);
 	break;
@@ -389,8 +401,17 @@ function enccommabr($string) {
         return implode('<br>', $array);
 }
 
+// is the subject $vak part of the name of one of the lesgroepen (comma
+// separated)? then it is not shown separately; compared as shown (after
+// renaming, without case), so wisn+ matches 5v.wisnp1 if both are renamed to wisn
 function vakmatch($vak, $match) {
-	return preg_match("/\.{$vak}[0-9],/", $match.',');
+	$vak = strtolower(subject_base($vak));
+	foreach (explode(',', $match) as $group) {
+		list($prefix, $subject, $number) = split_group($group);
+		if ($subject !== NULL && $number !== '' && strtolower(group_subject_base($subject)) == $vak)
+			return true;
+	}
+	return false;
 }
 
 
@@ -407,14 +428,14 @@ function add(&$info, $name, $void = '', $display = NULL) {
 function add_lv(&$info, $lesgroepen, $vak) {
         global $entity_type, $entity_multiple, $isWhat;
         if ($entity_type == 'PERSOON' && !empty($isWhat['isStudent']) && !$entity_multiple) {
-                if ($vak != '') $info[] = enccommabr($vak);
+                if ($vak != '') $info[] = enccommabr(display_subject($vak));
         } else {
                 add($info, $lesgroepen, '', 'display_group');
                 // we laten het vak alleen zien als het niet in de naam van de lesgroep zit
                 if ($vak != '') {
                         foreach (explode(',', $vak) as $v) {
                                 if (!vakmatch($v, $lesgroepen)) {
-                                        $info[] = enccommabr($vak);
+                                        $info[] = enccommabr(display_subject($vak));
                                         break;
                                 }
                         }
@@ -496,7 +517,7 @@ function print_diff($row) {
 	}
         if ($row['f_groups'] != $row['s_groups'] && $row['s_groups'] != '') $output[] = make_link($row['s_groups'], display_group($row['s_groups']));
         if ($row['f_subjects'] != $row['s_subjects'] && $row['s_subjects'] != '') {
-                if ($row['s_subjects'] != '' && !vakmatch($row['s_subjects'], $row['s_groups'])) $output[] = htmlenc($row['s_subjects']);
+                if ($row['s_subjects'] != '' && !vakmatch($row['s_subjects'], $row['s_groups'])) $output[] = display_subject($row['s_subjects']);
         }
         if ($row['f_teachers'] != $row['s_teachers']) {
                 if ($row['s_teachers'] != '') $output[] = make_link($row['s_teachers'], display_teacher($row['s_teachers']));//, NULL, $row[DAG2]);

@@ -376,7 +376,7 @@ function page_sisy($sisy_id) {
 <p class="lijst"><?php foreach ($rooms as $r) echo(rlink($r['entity_name']).' '); ?></p>
 
 <h3 id="vakken">Vakken (<?=count($subjects)?>)</h3>
-<p class="lijst"><?php foreach ($subjects as $v) echo(rlink($v['entity_name'], substr($v['entity_name'], 1)).' '); ?></p>
+<p class="lijst"><?php foreach ($subjects as $v) echo(rlink($v['entity_name'], substr(display_subject($v['entity_name']), 1)).' '); ?></p>
 
 <h3 id="leerlingen">Leerlingen (<?=count($students)?>)</h3>
 <p>Stamklas: <?=$stamklas_source?>.</p>
@@ -533,7 +533,7 @@ Laatste synchronisatie <?=$week['last_sync']?>.
 <td><?=hhmm($c['start'])?>-<?=hhmm($c['start'] + $c['duration'])?></td>
 <td><?=$c['slot'] ? $c['slot'] : ''?></td><td><?=$state?></td>
 <td><?=changed_names($c['appointment_changed'])?></td>
-<td><?=rlinks($c['groups'], $week['week'], 'display_group')?></td><td><?=htmlenc($c['subjects'])?></td>
+<td><?=rlinks($c['groups'], $week['week'], 'display_group')?></td><td><?=display_subject($c['subjects'])?></td>
 <td><?=rlinks($c['teachers'], $week['week'], 'display_teacher')?></td><td><?=rlinks($c['locations'], $week['week'])?></td>
 <td><?=htmlenc((string)$c['change_description'])?></td>
 <td class="tiny"><?=$c['appointment_instance_zid']?>/<?=$c['appointment_zid']?></td></tr>
@@ -623,7 +623,7 @@ function show_groups_history($rows, $allowed, $as) {
 <tr<?=$combined ? ' class="grijs" title="alleen in gecombineerde lessen"' : ''?>>
 <td><?=$r['sisy']['sisy_year']?></td><td><?=glink($r['entity_name'])?></td>
 <td><?=$r['entity_type'] == 'STAMKLAS' ? 'stamklas' : 'lesgroep'?></td>
-<td><?=str_replace(',', ', ', (string)$r['subjects'])?></td><td><?=$r['status']?></td>
+<td><?=str_replace(',', ', ', display_subject((string)$r['subjects']))?></td><td><?=$r['status']?></td>
 <td><?=yw($r['first_yw'])?></td><td><?=yw($r['last_yw'])?></td>
 <td><?=$r['n_weeks']?></td><td><?=$r['n_lessons']?></td></tr>
 <?php	} ?>

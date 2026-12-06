@@ -17,6 +17,7 @@ preg_match('/function canViewProjectSchedules.*?\nfunction canViewOwn/s', $commo
 preg_match('/function canViewProjectNames.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_teacher.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_group.*?\n}\n/s', $common, $m); eval($m[0]);
+foreach (array('subject_renames', 'subject_spelling', 'subject_base', 'group_subject_base', 'split_group', 'display_subject', 'stored_name_candidates') as $fn) { preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $common, $m); eval($m[0]); }
 function get_access_info() { return array('isStudent' => 0, 'isEmployee' => 1, 'entity_name' => 'snel'); }
 $sisy = array('sisy_id' => 2, 'sisy_zid' => 7, 'sisy_year' => 2026, 'sisy_school' => 'OVC', 'sisy_project' => 'ovc 2026-2027',
 	'sisy_archived' => 0, 'studentCanViewOwnSchedule' => 1, 'studentCanViewProjectSchedules' => 1, 'studentCanViewProjectNames' => 0,
@@ -68,6 +69,7 @@ function db_all_assoc($q) {
 }
 // STAMKLAS_SOURCE=est uses estimated groups, otherwise the fallback from lessons
 function db_single_field($q) {
+	if (strpos($q, 'information_schema')) return 0; // no subject_renames table
 	if (strpos($q, 'MAX(estgrps_id)')) return getenv('STAMKLAS_SOURCE') == 'est' ? 3 : NULL;
 	fwrite(STDERR, "unknown field: $q\n"); return NULL;
 }

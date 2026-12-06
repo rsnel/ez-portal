@@ -352,6 +352,15 @@ CREATE TABLE `sisys` (
 -- Table structure for table `texts`
 --
 
+CREATE TABLE `subject_renames` (
+  `subject_rename_id` int(11) NOT NULL AUTO_INCREMENT,
+  `subject_from` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `group_from` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `subject_to` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`subject_rename_id`),
+  UNIQUE KEY `subject_from` (`subject_from`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `texts` (
   `text_id` int(11) NOT NULL,
   `text` text COLLATE utf8mb4_unicode_ci NOT NULL
