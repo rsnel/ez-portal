@@ -212,10 +212,16 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 #rooster.tijden .dag {
 	border-left: 1px solid black;
 }
+/* the line of a label goes through the middle of its lowercase letters
+   (half the x-height above the baseline): the label is moved up by
+   baseline - 0.5ex; js/tijdas.js measures the baseline of the font and sets
+   --tijdlabel-shift, without javascript the baseline is estimated at 0.8em */
 #rooster.tijden .tijdlabel {
 	position: absolute;
 	font-size: 11px;
+	line-height: 1;
 	white-space: nowrap;
+	transform: translateY(var(--tijdlabel-shift, calc(0.5ex - 0.8em)));
 }
 #rooster.tijden .tijdlabel.tijd {
 	left: 2px;

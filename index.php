@@ -728,16 +728,19 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 		if ($day_start === NULL || $blk['start'] < $day_start) $day_start = $blk['start'];
 		if ($day_end === NULL || $blk['end'] > $day_end) $day_end = $blk['end'];
 	}
+	// the end of the school day (end of the last lesson period) is on the
+	// axis too, with only a time
+	$day_end_axis = $project_axis['end'];
+	if ($day_end_axis !== NULL && !isset($axis[$day_end_axis])) $axis[$day_end_axis] = array();
 	foreach ($axis as $start => $nrs) {
 		if ($day_start === NULL || $start < $day_start) $day_start = $start;
-		if ($day_end === NULL || $start + 600 > $day_end) $day_end = $start + 600;
+		if ($day_end === NULL || $start > $day_end) $day_end = $start;
 	}
-	// the end of the school day (end of the last lesson period)
-	if ($project_axis['end'] !== NULL && ($day_end === NULL || $project_axis['end'] > $day_end))
-		$day_end = $project_axis['end'];
 	if ($day_start === NULL) { $day_start = 8*3600; $day_end = 16*3600; }
-	$day_start = 300*floor($day_start/300);
-	$day_end = 300*ceil($day_end/300);
+	// a little space above the first and below the last line, so that the
+	// labels (centered on their line) fit
+	$day_start = 300*floor(($day_start - 300)/300);
+	$day_end = 300*ceil(($day_end + 300)/300);
 	$height = px($day_end - $day_start);
 
 	// time lines: at every start time, or every hour if there are none

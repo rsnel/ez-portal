@@ -110,7 +110,8 @@ uasort($data, function ($a, $b) { return [$a['f_d'], $a['f_t'], $a['f_dur']] <=>
 ?>
 <!DOCTYPE html><html><head><meta charset="UTF-8"><link rel="stylesheet" href="<?=$repo?>/css/style.css">
 <script src="<?=$repo?>/js/jquery-3.4.1.min.js"></script>
-<script src="<?=$repo?>/js/uitklap.js"></script></head>
+<script src="<?=$repo?>/js/uitklap.js"></script>
+<script src="<?=$repo?>/js/tijdas.js"></script></head>
 <body><div class="container"><p><?=$bw == 'b' ? 'Basisrooster' : 'Weekrooster'?> van lokaal 153
 <?php eval('?>'.$render); ?>
 </div></body></html>
