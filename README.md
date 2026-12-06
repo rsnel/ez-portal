@@ -34,3 +34,12 @@ To catch up once with the weeks before the current week of the school
 years that are not archived:
 
     EZ_PORTAL_INSTITUTION=ovc ./update.php && EZ_PORTAL_INSTITUTION=ovc ./sync.php --all-weeks
+
+## Estimated basisgroepen
+
+Zermelo does not tell which students are in which group in the
+basisrooster, so `sync.php` estimates this from complete weeks that have
+only a basisrooster, and couples the best estimate to every new schedule
+version. To look at that or redo it by hand: `./estgrps.php list`,
+`show ESTGRPS_ID`, `make WEEK_ID [--force]`, `couple [WEEK_ID]` and
+`delete ESTGRPS_ID` (see the comment at the top of `estgrps.php`).

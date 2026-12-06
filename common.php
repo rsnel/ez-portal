@@ -1278,15 +1278,24 @@ function cleanup_pversion($pversion_id) {
 
 	// estimated groups made from this version
 	$estgrps_id = db_single_field('SELECT estgrps_id FROM estgrps WHERE pversion_id = ?', $pversion_id);
-	if ($estgrps_id) {
-		db_exec('UPDATE roosters SET estgrps_id = NULL WHERE estgrps_id = ?', $estgrps_id);
-		db_exec('DELETE FROM egrps2appointments WHERE estgrps_id = ?', $estgrps_id);
-		db_exec('DELETE FROM estgrp2bad WHERE estgrps_id = ?', $estgrps_id);
-		db_exec('DELETE FROM estgrp2ppl WHERE estgrps_id = ?', $estgrps_id);
-		db_exec('DELETE FROM estgrps WHERE estgrps_id = ?', $estgrps_id);
-	}
+	if ($estgrps_id) delete_estgrps($estgrps_id);
 
 	db_exec('DELETE FROM pversions WHERE pversion_id = ?', $pversion_id);
+}
+
+// remove a set of estimated groups and everything made from it, the
+// schedule versions that used it get no estimated groups (estgrps_id NULL)
+// returns the rooster_ids that used it
+function delete_estgrps($estgrps_id) {
+	$rooster_ids = db_single_field(
+		'SELECT GROUP_CONCAT(rooster_id) FROM roosters WHERE estgrps_id = ?', $estgrps_id);
+	db_exec("UPDATE roosters SET estgrps_id = NULL, estgrps_comment = '' WHERE estgrps_id = ?",
+		$estgrps_id);
+	db_exec('DELETE FROM egrps2appointments WHERE estgrps_id = ?', $estgrps_id);
+	db_exec('DELETE FROM estgrp2bad WHERE estgrps_id = ?', $estgrps_id);
+	db_exec('DELETE FROM estgrp2ppl WHERE estgrps_id = ?', $estgrps_id);
+	db_exec('DELETE FROM estgrps WHERE estgrps_id = ?', $estgrps_id);
+	return $rooster_ids ? explode(',', $rooster_ids) : array();
 }
 
 function cleanup_unfinished_rooster_version($week_id) {
