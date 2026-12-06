@@ -233,7 +233,8 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 #rooster.tijden .blok:hover {
 	overflow: visible;
 	height: auto !important;
-	min-height: fit-content;
+	/* grow to fit the content, but never shrink below the normal height (--h) */
+	min-height: var(--h);
 	z-index: 10;
 	box-shadow: 2px 2px 4px #888888;
 }

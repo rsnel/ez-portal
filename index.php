@@ -735,7 +735,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 <div class="lijn" style="top: <?=px($t - $day_start)?>px"></div>
 <?php		}
 		foreach ($blocks[$j] as $blk) { ?>
-<div class="blok<?=$blk['class']?>" title="<?=htmlenc($blk['title'])?>" style="top: <?=px($blk['start'] - $day_start)?>px; height: <?=px($blk['end'] - $blk['start']) - 1?>px; left: <?=round(100*$blk['lane']/$blk['lanes'], 3)?>%; width: <?=round(100/$blk['lanes'], 3)?>%">
+<div class="blok<?=$blk['class']?>" title="<?=htmlenc($blk['title'])?>" style="top: <?=px($blk['start'] - $day_start)?>px; height: <?=px($blk['end'] - $blk['start']) - 1?>px; --h: <?=px($blk['end'] - $blk['start']) - 1?>px; left: <?=round(100*$blk['lane']/$blk['lanes'], 3)?>%; width: <?=round(100/$blk['lanes'], 3)?>%">
 <?=$blk['html']?></div>
 <?php		} ?>
 </div>
