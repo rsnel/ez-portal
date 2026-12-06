@@ -27,6 +27,7 @@ $config_defaults = array(
 	'CAPITALIZE' => 'none',
 	'RESPECT_HOLIDAYS' => 'true',
 	'TEACHERS_UPPERCASE' => 'false',
+	'GROUPS_UPPERCASE' => 'false',
 	'ROOMS_SECONDARY_BRANCHES' => 'true',
 	'APPOINTMENT_EXTRA_FIELDS' => 'changeDescription,timeChanged,locationChanged,teacherChanged,groupChanged,locations'
 );
@@ -903,6 +904,21 @@ function capitalize_subject($name) {
 function display_teacher($names) {
 	if (config('TEACHERS_UPPERCASE') != 'true') return $names;
 	return htmlenc(strtoupper(html_entity_decode($names, ENT_QUOTES, 'UTF-8')));
+}
+
+// how stamklassen (1A1), lesgroepen (1A.du1) and afdelingen (1A) are shown,
+// a single name or a comma separated list; with config GROUPS_UPPERCASE = true
+// the part before the first dot is shown in capitals, the subject after the
+// dot is left alone; only what is shown changes, like display_teacher()
+function display_group($names) {
+	if (config('GROUPS_UPPERCASE') != 'true') return $names;
+	$out = array();
+	foreach (explode(',', html_entity_decode($names, ENT_QUOTES, 'UTF-8')) as $name) {
+		$dot = strpos($name, '.');
+		$out[] = ($dot === false) ? strtoupper($name) :
+			strtoupper(substr($name, 0, $dot)).substr($name, $dot);
+	}
+	return htmlenc(implode(',', $out));
 }
 
 function capitalize_teacher($name) {

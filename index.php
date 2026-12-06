@@ -295,8 +295,8 @@ case 'STAMKLAS':
 	if (!$lln_entity_ids) $lln_entity_ids = '0';
 	$data = master_query($lln_entity_ids, 'students', $rooster_version,
 		$participations_version, $week_id, $estgrps_id);
-	if ($entity_multiple) $type = 'groepen '.$entity_name;
-	else $type = 'groep '.$entity_name;
+	if ($entity_multiple) $type = 'groepen '.display_group($entity_name);
+	else $type = 'groep '.display_group($entity_name);
 	if (!$estgrps_id) {
 		$type .= <<<EOT
 			 <span class="unknown">door nog ontbrekende informatie worden
@@ -321,8 +321,8 @@ case 'CATEGORIE':
 	if (!$group_entity_ids) $group_entity_ids = '0';
 	$data = master_query($group_entity_ids, 'groups', $rooster_version,
 		$participations_version, $week_id, $estgrps_id);
-	if ($entity_multiple) $type = 'categorie&euml;n '.$entity_name;
-	else $type = 'categorie '.$entity_name;
+	if ($entity_multiple) $type = 'categorie&euml;n '.display_group($entity_name);
+	else $type = 'categorie '.display_group($entity_name);
 	break;
 case 'LOKAAL':
 	if ($entity_multiple) $type = 'lokalen '.$entity_name;
@@ -394,12 +394,13 @@ function vakmatch($vak, $match) {
 }
 
 
-function add(&$info, $name, $void = '', $teachers = false) {
+// $display: function that says how the names are shown (display_teacher, ...)
+function add(&$info, $name, $void = '', $display = NULL) {
         global $entity_name;
         if ($name == $entity_name) return;
         if ($name == '') {
                 if ($void) $info[] = $void;
-        } else $info[] = make_link($name, enccommabr($teachers ? display_teacher($name) : $name));
+        } else $info[] = make_link($name, enccommabr($display ? $display($name) : $name));
 
 }
 
@@ -408,7 +409,7 @@ function add_lv(&$info, $lesgroepen, $vak) {
         if ($entity_type == 'PERSOON' && !empty($isWhat['isStudent']) && !$entity_multiple) {
                 if ($vak != '') $info[] = enccommabr($vak);
         } else {
-                add($info, $lesgroepen);
+                add($info, $lesgroepen, '', 'display_group');
                 // we laten het vak alleen zien als het niet in de naam van de lesgroep zit
                 if ($vak != '') {
                         foreach (explode(',', $vak) as $v) {
@@ -493,7 +494,7 @@ function print_diff($row) {
 		else $when .= ' '.hhmm($row['s_t']);
 		$output[] = $when;
 	}
-        if ($row['f_groups'] != $row['s_groups'] && $row['s_groups'] != '') $output[] = make_link($row['s_groups']); //, NULL, $row['s_d']);
+        if ($row['f_groups'] != $row['s_groups'] && $row['s_groups'] != '') $output[] = make_link($row['s_groups'], display_group($row['s_groups']));
         if ($row['f_subjects'] != $row['s_subjects'] && $row['s_subjects'] != '') {
                 if ($row['s_subjects'] != '' && !vakmatch($row['s_subjects'], $row['s_groups'])) $output[] = htmlenc($row['s_subjects']);
         }
@@ -562,7 +563,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 <?php if ($entity_type === '') { ?>
 <p>Selecteer hieronder een klas, docent, lokaal, vak of afdeling:
 <p>Klassen:
-<?php foreach ($res_klas as $entity_name) { echo(' '.make_link($entity_name)); }; ?>
+<?php foreach ($res_klas as $entity_name) { echo(' '.make_link($entity_name, display_group($entity_name))); }; ?>
 <p>Docenten:
 <?php foreach ($res_doc as $entity_name) { echo(' '.make_link($entity_name, display_teacher($entity_name))); }; ?>
 <p>Lokalen:
@@ -570,7 +571,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 <!--<p>Vakken:
 <?php foreach ($res_vak as $entity_name) { echo(' '.make_link($entity_name, substr($entity_name, 1))); }; ?>-->
 <p>Afdelingen:
-<?php foreach ($res_cat as $entity_name) { echo(' '.make_link($entity_name)); }; ?><p>
+<?php foreach ($res_cat as $entity_name) { echo(' '.make_link($entity_name, display_group($entity_name))); }; ?><p>
 <?php
 } else {
 	?><p><?php
@@ -651,7 +652,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 
 		$info = array();
 		add_lv($info, $les['f_groups'], $les['f_subjects']);
-		add($info, $les['f_teachers'], '', true);
+		add($info, $les['f_teachers'], '', 'display_teacher');
 		add($info, $les['f_locations']);
 
 		$title = hhmm($les['f_t']).'-'.hhmm($les['f_t'] + $les['f_dur']);

@@ -8,7 +8,7 @@ date_default_timezone_set('Europe/Amsterdam');
 function fatal($s) { fwrite(STDERR, "fatal: $s\n"); exit(1); }
 function htmlenc($s) { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 function dereference($a, $k) { if (!array_key_exists($k, $a)) fatal("no $k"); return $a[$k]; }
-function config($k) { return $k == 'TEACHERS_UPPERCASE' ? 'true' : 'TRUE'; }
+function config($k) { return ($k == 'TEACHERS_UPPERCASE' || $k == 'GROUPS_UPPERCASE') ? 'true' : 'TRUE'; }
 function html_start($t = '', $s = '') { echo("<html><head><link rel=stylesheet href=".dirname(__FILE__)."/../css/style.css></head><body><div class=container>\n"); }
 function html_end() { echo("</div></body></html>\n"); }
 $common = file_get_contents(dirname(__FILE__).'/../common.php');
@@ -16,6 +16,7 @@ preg_match('/function isodayname.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function canViewProjectSchedules.*?\nfunction canViewOwn/s', $common, $m); eval(substr($m[0], 0, -strlen("\nfunction canViewOwn")));
 preg_match('/function canViewProjectNames.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_teacher.*?\n}\n/s', $common, $m); eval($m[0]);
+preg_match('/function display_group.*?\n}\n/s', $common, $m); eval($m[0]);
 function get_access_info() { return array('isStudent' => 0, 'isEmployee' => 1, 'entity_name' => 'snel'); }
 $sisy = array('sisy_id' => 2, 'sisy_zid' => 7, 'sisy_year' => 2026, 'sisy_school' => 'OVC', 'sisy_project' => 'ovc 2026-2027',
 	'sisy_archived' => 0, 'studentCanViewOwnSchedule' => 1, 'studentCanViewProjectSchedules' => 1, 'studentCanViewProjectNames' => 0,

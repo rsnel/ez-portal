@@ -5,13 +5,14 @@ $repo = dirname(__FILE__).'/..';
 $bw = isset($argv[1]) ? $argv[1] : 'w';
 date_default_timezone_set('Europe/Amsterdam');
 function fatal($s) { throw new Exception($s); }
-function config($k) { return $k == 'TEACHERS_UPPERCASE' ? (getenv('UPPER') ? 'true' : 'false') : ''; }
+function config($k) { return ($k == 'TEACHERS_UPPERCASE' || $k == 'GROUPS_UPPERCASE') ? (getenv('UPPER') ? 'true' : 'false') : ''; }
 function htmlenc($s) { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 function dereference($array, $key) { if (!array_key_exists($key, $array)) fatal("no $key"); return $array[$key]; }
 
 $common = file_get_contents("$repo/common.php");
 preg_match('/function isodayname.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_teacher.*?\n}\n/s', $common, $m); eval($m[0]);
+preg_match('/function display_group.*?\n}\n/s', $common, $m); eval($m[0]);
 $a = strpos($common, '// which versions are shown in the basisrooster');
 $b = strpos($common, 'function master_query(');
 eval(substr($common, $a, $b - $a));

@@ -29,10 +29,16 @@ function blink($params, $text) {
 }
 
 // a comma separated list of names, every name links to its schedule
-function rlinks($names, $wk = '', $teachers = false) {
+// $display: function that says how the names are shown (display_teacher, ...)
+function rlinks($names, $wk = '', $display = NULL) {
 	if ($names == '') return '';
-	return implode(', ', array_map(function ($n) use ($wk, $teachers) {
-		return rlink($n, $teachers ? display_teacher($n) : NULL, $wk); }, explode(',', $names)));
+	return implode(', ', array_map(function ($n) use ($wk, $display) {
+		return rlink($n, $display ? $display($n) : NULL, $wk); }, explode(',', $names)));
+}
+
+// link to the schedule of a group, shown with display_group()
+function glink($name) {
+	return rlink($name, display_group($name));
 }
 
 function hhmm($seconds) {
@@ -346,12 +352,12 @@ function page_sisy($sisy_id) {
 			$by_cat[$row['cat_id']] = array('name' => $row['cat_name'],
 				'STAMKLAS' => array(), 'LESGROEP' => array());
 		if ($row['entity_id']) $by_cat[$row['cat_id']][$row['entity_type']][] =
-			rlink($row['entity_name']).($row['entity_type'] == 'STAMKLAS' &&
+			glink($row['entity_name']).($row['entity_type'] == 'STAMKLAS' &&
 				isset($per_stamklas[$row['entity_name']]) ?
 				'&nbsp;<span class="tiny">('.$per_stamklas[$row['entity_name']].')</span>' : '');
 	}
 	foreach ($by_cat as $cat_id => $cat) { ?>
-<tr><td><?=rlink($cat['name'])?> <?=blink(array('e' => $cat_id), '&#9432;')?></td>
+<tr><td><?=glink($cat['name'])?> <?=blink(array('e' => $cat_id), '&#9432;')?></td>
 <td><?=implode(' ', $cat['STAMKLAS'])?></td>
 <td><?=implode(' ', $cat['LESGROEP'])?></td></tr>
 <?php	} ?>
@@ -378,7 +384,7 @@ function page_sisy($sisy_id) {
 <table class="info">
 <tr><th>stamklas</th><th>leerlingnummer</th><?=$names ? '<th>naam</th>' : ''?></tr>
 <?php	foreach ($students as $s) { ?>
-<tr><td><?=rlinks($s['stamklas'])?></td><td><?=rlink($s['entity_name'])?> <?=blink(array('e' => $s['entity_id']), '&#9432;')?></td><?=$names ? '<td>'.full_name($s).'</td>' : ''?></tr>
+<tr><td><?=rlinks($s['stamklas'], '', 'display_group')?></td><td><?=rlink($s['entity_name'])?> <?=blink(array('e' => $s['entity_id']), '&#9432;')?></td><?=$names ? '<td>'.full_name($s).'</td>' : ''?></tr>
 <?php	} ?>
 </table>
 </details>
@@ -527,8 +533,8 @@ Laatste synchronisatie <?=$week['last_sync']?>.
 <td><?=hhmm($c['start'])?>-<?=hhmm($c['start'] + $c['duration'])?></td>
 <td><?=$c['slot'] ? $c['slot'] : ''?></td><td><?=$state?></td>
 <td><?=changed_names($c['appointment_changed'])?></td>
-<td><?=rlinks($c['groups'], $week['week'])?></td><td><?=htmlenc($c['subjects'])?></td>
-<td><?=rlinks($c['teachers'], $week['week'], true)?></td><td><?=rlinks($c['locations'], $week['week'])?></td>
+<td><?=rlinks($c['groups'], $week['week'], 'display_group')?></td><td><?=htmlenc($c['subjects'])?></td>
+<td><?=rlinks($c['teachers'], $week['week'], 'display_teacher')?></td><td><?=rlinks($c['locations'], $week['week'])?></td>
 <td><?=htmlenc((string)$c['change_description'])?></td>
 <td class="tiny"><?=$c['appointment_instance_zid']?>/<?=$c['appointment_zid']?></td></tr>
 <?php	} ?>
@@ -615,7 +621,7 @@ function show_groups_history($rows, $allowed, $as) {
 		// a student in a group that only occurs in combined lessons
 		$combined = ($as == 'student' && $r['n_solo'] == 0); ?>
 <tr<?=$combined ? ' class="grijs" title="alleen in gecombineerde lessen"' : ''?>>
-<td><?=$r['sisy']['sisy_year']?></td><td><?=rlink($r['entity_name'])?></td>
+<td><?=$r['sisy']['sisy_year']?></td><td><?=glink($r['entity_name'])?></td>
 <td><?=$r['entity_type'] == 'STAMKLAS' ? 'stamklas' : 'lesgroep'?></td>
 <td><?=str_replace(',', ', ', (string)$r['subjects'])?></td><td><?=$r['status']?></td>
 <td><?=yw($r['first_yw'])?></td><td><?=yw($r['last_yw'])?></td>
@@ -665,7 +671,11 @@ function page_entity($entity_id) {
 
 	html_start($_SERVER['EZ_PORTAL_INSTITUTION'].' - '.$entity['entity_name']);
 	header_links(); ?>
-<h2><?=$type_names[$entity['entity_type']]?> <?=($user && $user['isEmployee']) ? display_teacher($entity['entity_name']) : $entity['entity_name']?></h2>
+<?php	if ($user && $user['isEmployee']) $shown = display_teacher($entity['entity_name']);
+	else if (in_array($entity['entity_type'], array('STAMKLAS', 'LESGROEP', 'CATEGORIE')))
+		$shown = display_group($entity['entity_name']);
+	else $shown = $entity['entity_name']; ?>
+<h2><?=$type_names[$entity['entity_type']]?> <?=$shown?></h2>
 <p><?=rlink($entity['entity_name'], 'rooster')?><?=$entity['entity_visible'] ? '' : ' (gearchiveerd/verborgen)'?></p>
 <?php	if ($user) { ?>
 <table class="info">
@@ -679,7 +689,7 @@ function page_entity($entity_id) {
 <?php		if ($user['isStudent']) foreach ($allowed as $z) {
 			list($map, $source) = student_stamklassen($z['sisy_id']);
 			if (!isset($map[$entity_id])) continue; ?>
-<tr><td>stamklas <?=$z['sisy_year']?></td><td><?=rlinks($map[$entity_id])?> <span class="tiny">(<?=$source?>)</span></td></tr>
+<tr><td>stamklas <?=$z['sisy_year']?></td><td><?=rlinks($map[$entity_id], '', 'display_group')?> <span class="tiny">(<?=$source?>)</span></td></tr>
 <?php		} ?>
 </table>
 <?php	} ?>
@@ -707,7 +717,7 @@ function page_entity($entity_id) {
 <tr><th>jaar</th><th>project</th><th>groep</th><th>soort</th></tr>
 <?php		foreach ($children as $c) { ?>
 <tr><td><?=$c['sisy_year']?></td><td><?=$c['sisy_project']?></td>
-<td><?=rlink($c['entity_name'])?></td><td><?=$type_names[$c['entity_type']]?></td></tr>
+<td><?=glink($c['entity_name'])?></td><td><?=$type_names[$c['entity_type']]?></td></tr>
 <?php		} ?>
 </table>
 <?php	}
