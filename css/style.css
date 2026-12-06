@@ -251,3 +251,20 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 #rooster.tijden .les tr {
 	vertical-align: top;
 }
+/* info pages (browse.php) */
+table.info {
+	border-collapse: collapse;
+	margin-bottom: 1em;
+}
+table.info th, table.info td {
+	border: 1px solid #c0c0c0;
+	padding: 1px 6px;
+	text-align: left;
+	vertical-align: top;
+}
+table.info th {
+	background-color: #eeeeee;
+}
+p.lijst {
+	line-height: 1.6;
+}

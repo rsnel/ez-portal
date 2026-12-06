@@ -1,0 +1,524 @@
+<?php
+// info pages: browse everything that ez-portal knows
+// browse.php                  overview of all schoolInSchoolYears (roosterprojecten)
+// browse.php?sisy=ID          one schoolInSchoolYear: weeks, departments and
+//                             groups, teachers, rooms, subjects, students, holidays
+// browse.php?week=ID          one week: all versions and the changes in it
+// browse.php?e=ID             one entity (person, group, room, subject, department)
+
+require_once('common.php');
+require_once('html.php');
+
+$access_info = get_access_info();
+
+if (!$access_info) {
+	header('Location: https://'.$_SERVER['HTTP_HOST'].dirname($_SERVER['PHP_SELF']).'/');
+	exit;
+}
+
+// link to the schedule of $name (names in the database are already html encoded)
+function rlink($name, $text = NULL, $wk = '') {
+	// same encoding as make_link() in index.php
+	return '<a href="index.php?q='.urlencode($name).
+		'&amp;bw=w&amp;wk='.urlencode($wk).'">'.($text === NULL ? $name : $text).'</a>';
+}
+
+// link to an info page
+function blink($params, $text) {
+	return '<a href="browse.php?'.http_build_query($params, '', '&amp;').'">'.$text.'</a>';
+}
+
+// a comma separated list of names, every name links to its schedule
+function rlinks($names, $wk = '') {
+	if ($names == '') return '';
+	return implode(', ', array_map(function ($n) use ($wk) { return rlink($n, NULL, $wk); },
+		explode(',', $names)));
+}
+
+function hhmm($seconds) {
+	return sprintf('%d:%02d', intdiv((int)$seconds, 3600), intdiv((int)$seconds%3600, 60));
+}
+
+// Dutch names for the stored states and change flags
+function state_name($state) {
+	static $names = array('normal' => 'normaal', 'cancelled' => 'uitval',
+		'new' => 'extra', 'invalid' => 'vervangen');
+	return isset($names[$state]) ? $names[$state] : $state;
+}
+
+function changed_names($changed) {
+	static $names = array('time' => 'tijd', 'location' => 'lokaal',
+		'teacher' => 'docent', 'group' => 'groep');
+	if ($changed == '') return '';
+	return implode(', ', array_map(function ($c) use ($names) {
+		return isset($names[$c]) ? $names[$c] : $c; }, explode(',', $changed)));
+}
+
+function yesno($bool) {
+	return $bool ? 'ja' : 'nee';
+}
+
+function get_sisy($sisy_id) {
+	$sisy = db_single_row('SELECT * FROM sisys WHERE sisy_id = ?', $sisy_id);
+	if (!$sisy) fatal("roosterproject $sisy_id bestaat niet");
+	return $sisy;
+}
+
+function require_allowed($sisy) {
+	global $access_info;
+	if (!canViewProjectSchedules($access_info, $sisy)) {
+		html_start($_SERVER['EZ_PORTAL_INSTITUTION']); ?>
+Je hebt geen rechten om de gegevens van dit roosterproject te bekijken.
+<?php		html_end();
+		exit;
+	}
+}
+
+function show_names($sisy) {
+	global $access_info;
+	return canViewProjectNames($access_info, $sisy);
+}
+
+function full_name($user) {
+	return trim($user['firstName'].' '.$user['prefix'].' '.$user['lastName']);
+}
+
+function header_links($extra = '') { ?>
+<p class="noprint"><a href="index.php">rooster</a> &middot; <?=blink(array(), 'overzicht')?><?=$extra?></p>
+<?php }
+
+function page_overview() {
+	global $access_info;
+	$sisys = db_all_assoc(<<<EOQ
+		SELECT s.*,
+			( SELECT COUNT(*) FROM weeks w WHERE w.sisy_id = s.sisy_id ) n_weeks,
+			( SELECT COUNT(DISTINCT r.week_id) FROM roosters r
+				JOIN weeks w USING (week_id)
+				WHERE w.sisy_id = s.sisy_id AND r.rooster_ok = 1 ) n_synced,
+			( SELECT GROUP_CONCAT(b.bos_name ORDER BY b.bos_name SEPARATOR ', ')
+				FROM boss b WHERE b.sisy_id = s.sisy_id ) branches
+		FROM sisys s
+		ORDER BY sisy_year DESC, sisy_id DESC
+		EOQ);
+
+	$stats = db_single_row(<<<EOQ
+		SELECT ( SELECT COUNT(*) FROM log ) log_rows,
+			( SELECT COUNT(*) FROM appointments ) appointments,
+			( SELECT COUNT(*) FROM participations ) participations,
+			( SELECT COUNT(*) FROM roosters ) roosters,
+			( SELECT WKTM(MAX(week_last_sync)) FROM weeks ) last_sync
+		EOQ);
+
+	$types = db_all_assoc_rekey(<<<EOQ
+		SELECT entity_type, COUNT(*) FROM entities GROUP BY entity_type
+		EOQ);
+
+	html_start($_SERVER['EZ_PORTAL_INSTITUTION'].' - info');
+	header_links(); ?>
+<h3>Roosterprojecten</h3>
+<table class="info">
+<tr><th>jaar</th><th>project</th><th>school</th><th>vestigingen</th><th>gearchiveerd</th>
+<th>roosters zichtbaar voor</th><th>weken (ingelezen/totaal)</th></tr>
+<?php	foreach ($sisys as $sisy) {
+		$who = array();
+		if ($sisy['employeeCanViewProjectSchedules']) $who[] = 'medewerkers';
+		if ($sisy['studentCanViewProjectSchedules']) $who[] = 'leerlingen';
+		$name = $sisy['sisy_project'] != '' ? $sisy['sisy_project'] : '(zonder naam)';
+		if (canViewProjectSchedules($access_info, $sisy))
+			$name = blink(array('sisy' => $sisy['sisy_id']), $name); ?>
+<tr><td><?=$sisy['sisy_year']?></td><td><?=$name?></td><td><?=$sisy['sisy_school']?></td>
+<td><?=$sisy['branches']?></td><td><?=yesno($sisy['sisy_archived'])?></td>
+<td><?=implode(', ', $who)?></td><td><?=$sisy['n_synced']?>/<?=$sisy['n_weeks']?></td></tr>
+<?php	} ?>
+</table>
+<h3>Database</h3>
+<table class="info">
+<tr><td>afspraakversies (log)</td><td><?=$stats['log_rows']?></td></tr>
+<tr><td>verschillende afspraken</td><td><?=$stats['appointments']?></td></tr>
+<tr><td>deelnames</td><td><?=$stats['participations']?></td></tr>
+<tr><td>roosterversies</td><td><?=$stats['roosters']?></td></tr>
+<?php	foreach ($types as $type => $count) { ?>
+<tr><td><?=strtolower($type)?></td><td><?=$count?></td></tr>
+<?php	} ?>
+<tr><td>laatste synchronisatie</td><td><?=$stats['last_sync']?></td></tr>
+</table>
+<?php	html_end();
+}
+
+function page_sisy($sisy_id) {
+	$sisy = get_sisy($sisy_id);
+	require_allowed($sisy);
+	$names = show_names($sisy);
+
+	$weeks = db_all_assoc(<<<EOQ
+		SELECT w.week_id, w.year, w.week, UNIX_TIMESTAMP(w.monday_timestamp) monday,
+			w.ma, w.di, w.wo, w.do, w.vr, WKTM(w.week_last_sync) last_sync,
+			( SELECT COUNT(*) FROM roosters r
+				WHERE r.week_id = w.week_id AND r.rooster_ok = 1 ) rv,
+			( SELECT r.rooster_type FROM roosters r
+				WHERE r.week_id = w.week_id AND r.rooster_ok = 1
+				ORDER BY r.rooster_id DESC LIMIT 1 ) rtype,
+			( SELECT COUNT(*) FROM pversions p
+				WHERE p.week_id = w.week_id AND p.pversion_ok = 1 ) pv
+		FROM weeks w
+		WHERE w.sisy_id = ?
+		ORDER BY w.year, w.week
+		EOQ, $sisy_id);
+
+	$holidays = db_all_assoc(<<<EOQ
+		SELECT holiday_name, holiday_start, holiday_end FROM holidays
+		WHERE sisy_id = ? ORDER BY holiday_start
+		EOQ, $sisy_id);
+
+	$cats = db_all_assoc(<<<EOQ
+		SELECT c.entity_id cat_id, c.entity_name cat_name,
+			g.entity_id, g.entity_name, g.entity_type
+		FROM entity_zids AS cz
+		JOIN entities AS c ON c.entity_id = cz.entity_id
+		LEFT JOIN entity_zids AS gz ON gz.parent_entity_id = c.entity_id
+			AND gz.sisy_id = cz.sisy_id
+		LEFT JOIN entities AS g ON g.entity_id = gz.entity_id AND g.entity_visible
+		WHERE cz.sisy_id = ? AND c.entity_type = 'CATEGORIE' AND c.entity_visible
+		ORDER BY c.entity_name, g.entity_name
+		EOQ, $sisy_id);
+
+	$docfilter = config('DOCFILTER');
+	$teachers = db_all_assoc(<<<EOQ
+		SELECT e.entity_id, e.entity_name, u.*
+		FROM entity_zids AS z
+		JOIN entities AS e USING (entity_id)
+		JOIN users AS u USING (entity_id)
+		WHERE z.sisy_id = ? AND u.isEmployee AND e.entity_visible AND $docfilter
+		ORDER BY e.entity_name
+		EOQ, $sisy_id);
+
+	$students = db_all_assoc(<<<EOQ
+		SELECT e.entity_id, e.entity_name, u.*
+		FROM entity_zids AS z
+		JOIN entities AS e USING (entity_id)
+		JOIN users AS u USING (entity_id)
+		WHERE z.sisy_id = ? AND u.isStudent AND e.entity_visible
+		ORDER BY e.entity_name
+		EOQ, $sisy_id);
+
+	$rooms = db_all_assoc(<<<EOQ
+		SELECT e.entity_id, e.entity_name
+		FROM entity_zids AS z
+		JOIN entities AS e USING (entity_id)
+		WHERE z.sisy_id = ? AND e.entity_type = 'LOKAAL' AND e.entity_visible
+		ORDER BY e.entity_name
+		EOQ, $sisy_id);
+
+	// subjects have no zid, so we take the subjects that occur in the appointments
+	$subjects = db_all_assoc(<<<EOQ
+		SELECT DISTINCT e.entity_id, e.entity_name
+		FROM weeks AS w
+		JOIN log AS l USING (week_id)
+		JOIN appointments AS a USING (appointment_id)
+		JOIN entities2egrps AS ee ON ee.egrp_id = a.subjects_egrp_id
+		JOIN entities AS e ON e.entity_id = ee.entity_id
+		WHERE w.sisy_id = ? AND e.entity_type = 'VAK'
+		ORDER BY e.entity_name
+		EOQ, $sisy_id);
+
+	html_start($_SERVER['EZ_PORTAL_INSTITUTION'].' - '.$sisy['sisy_project']);
+	header_links(); ?>
+<h2><?=$sisy['sisy_project']?> (<?=$sisy['sisy_year']?>)</h2>
+<p><?=$sisy['sisy_school']?><?=$sisy['sisy_archived'] ? ', gearchiveerd' : ''?>.
+<a href="#weken">weken</a> &middot; <a href="#afdelingen">afdelingen en groepen</a> &middot;
+<a href="#docenten">docenten</a> &middot; <a href="#lokalen">lokalen</a> &middot;
+<a href="#vakken">vakken</a> &middot; <a href="#leerlingen">leerlingen</a> &middot;
+<a href="#vakanties">vakanties</a></p>
+
+<h3 id="weken">Weken</h3>
+<table class="info">
+<tr><th>week</th><th>maandag</th><th>lesdagen</th><th>roosterversies</th><th>type</th>
+<th>deelnameversies</th><th>laatste synchronisatie</th><th></th></tr>
+<?php	foreach ($weeks as $w) {
+		$days = '';
+		foreach (array('ma', 'di', 'wo', 'do', 'vr') as $d)
+			$days .= $w[$d] ? $d.' ' : '<del>'.$d.'</del> '; ?>
+<tr><td><?=blink(array('week' => $w['week_id']), $w['year'].'-'.$w['week'])?></td>
+<td><?=date('j-n', $w['monday'])?></td><td><?=$days?></td>
+<td><?=$w['rv']?></td><td><?=$w['rtype']?></td><td><?=$w['pv']?></td>
+<td><?=$w['last_sync']?></td>
+<td><?=$w['rv'] ? '<a href="index.php?q=*&amp;bw=w&amp;wk='.$w['week'].'">rooster</a>' : ''?></td></tr>
+<?php	} ?>
+</table>
+
+<h3 id="afdelingen">Afdelingen en groepen</h3>
+<table class="info">
+<tr><th>afdeling</th><th>stamklassen</th><th>lesgroepen</th></tr>
+<?php	$by_cat = array();
+	foreach ($cats as $row) {
+		if (!isset($by_cat[$row['cat_id']]))
+			$by_cat[$row['cat_id']] = array('name' => $row['cat_name'],
+				'STAMKLAS' => array(), 'LESGROEP' => array());
+		if ($row['entity_id']) $by_cat[$row['cat_id']][$row['entity_type']][] =
+			rlink($row['entity_name']);
+	}
+	foreach ($by_cat as $cat_id => $cat) { ?>
+<tr><td><?=rlink($cat['name'])?> <?=blink(array('e' => $cat_id), '&#9432;')?></td>
+<td><?=implode(' ', $cat['STAMKLAS'])?></td>
+<td><?=implode(' ', $cat['LESGROEP'])?></td></tr>
+<?php	} ?>
+</table>
+
+<h3 id="docenten">Docenten (<?=count($teachers)?>)</h3>
+<table class="info">
+<tr><th>afkorting</th><?=$names ? '<th>naam</th>' : ''?><th>rollen</th></tr>
+<?php	foreach ($teachers as $t) { ?>
+<tr><td><?=rlink($t['entity_name'])?> <?=blink(array('e' => $t['entity_id']), '&#9432;')?></td>
+<?=$names ? '<td>'.full_name($t).'</td>' : ''?><td><?=implode(', ', roles($t))?></td></tr>
+<?php	} ?>
+</table>
+
+<h3 id="lokalen">Lokalen (<?=count($rooms)?>)</h3>
+<p class="lijst"><?php foreach ($rooms as $r) echo(rlink($r['entity_name']).' '); ?></p>
+
+<h3 id="vakken">Vakken (<?=count($subjects)?>)</h3>
+<p class="lijst"><?php foreach ($subjects as $v) echo(rlink($v['entity_name'], substr($v['entity_name'], 1)).' '); ?></p>
+
+<h3 id="leerlingen">Leerlingen (<?=count($students)?>)</h3>
+<details><summary>toon alle leerlingen</summary>
+<table class="info">
+<tr><th>leerlingnummer</th><?=$names ? '<th>naam</th>' : ''?></tr>
+<?php	foreach ($students as $s) { ?>
+<tr><td><?=rlink($s['entity_name'])?></td><?=$names ? '<td>'.full_name($s).'</td>' : ''?></tr>
+<?php	} ?>
+</table>
+</details>
+
+<h3 id="vakanties">Vakanties</h3>
+<table class="info">
+<tr><th>naam</th><th>van</th><th>tot en met</th></tr>
+<?php	foreach ($holidays as $h) { ?>
+<tr><td><?=$h['holiday_name']?></td><td><?=$h['holiday_start']?></td><td><?=$h['holiday_end']?></td></tr>
+<?php	} ?>
+</table>
+<?php	html_end();
+}
+
+function roles($user) {
+	static $roles = array('isSchoolLeader' => 'schoolleiding', 'isSchoolScheduler' => 'roostermaker',
+		'isTeamLeader' => 'teamleider', 'isSectionLeader' => 'sectievoorzitter',
+		'isMentor' => 'mentor', 'isDean' => 'decaan',
+		'isStudentAdministrator' => 'leerlingadministratie',
+		'isParentTeacherNightScheduler' => 'planner ouderavond');
+	$out = array();
+	foreach ($roles as $key => $name) if (!empty($user[$key])) $out[] = $name;
+	return $out;
+}
+
+function page_week($week_id) {
+	$week = db_single_row(<<<EOQ
+		SELECT *, UNIX_TIMESTAMP(monday_timestamp) monday, WKTM(week_last_sync) last_sync
+		FROM weeks JOIN sisys USING (sisy_id) WHERE week_id = ?
+		EOQ, $week_id);
+	if (!$week) fatal("week $week_id bestaat niet");
+	require_allowed($week);
+
+	$roosters = db_all_assoc(<<<EOQ
+		SELECT rooster_id, WKTM(rooster_lastModified) last_modified, rooster_type,
+			rooster_ok, estgrps_id, estgrps_comment
+		FROM roosters WHERE week_id = ? ORDER BY rooster_id
+		EOQ, $week_id);
+	$created = db_all_assoc_rekey(<<<EOQ
+		SELECT rooster_version_created, COUNT(*) FROM log
+		WHERE week_id = ? GROUP BY rooster_version_created
+		EOQ, $week_id);
+	$deleted = db_all_assoc_rekey(<<<EOQ
+		SELECT rooster_version_deleted, COUNT(*) FROM log
+		WHERE week_id = ? GROUP BY rooster_version_deleted
+		EOQ, $week_id);
+
+	$pversions = db_all_assoc(<<<EOQ
+		SELECT pversion_id, WKTM(pversion_lastModified) last_modified, pversion_ok
+		FROM pversions WHERE week_id = ? ORDER BY pversion_id
+		EOQ, $week_id);
+	$p_created = db_all_assoc_rekey(<<<EOQ
+		SELECT participations_version_created, COUNT(*) FROM participations
+		WHERE week_id = ? GROUP BY participations_version_created
+		EOQ, $week_id);
+	$p_deleted = db_all_assoc_rekey(<<<EOQ
+		SELECT participations_version_deleted, COUNT(*) FROM participations
+		WHERE week_id = ? GROUP BY participations_version_deleted
+		EOQ, $week_id);
+
+	// the newest complete version
+	$version = 0;
+	foreach ($roosters as $r) if ($r['rooster_ok']) $version++;
+
+	$states = db_all_assoc(<<<EOQ
+		SELECT appointment_state, appointment_new, COUNT(*) n
+		FROM log
+		WHERE week_id = ? AND rooster_version_created <= ? AND rooster_version_deleted > ?
+		GROUP BY appointment_state, appointment_new
+		EOQ, $week_id, $version, $version);
+
+	// everything that differs from the basisrooster in the newest version
+	$changes = db_all_assoc(<<<EOQ
+		SELECT l.appointment_state, l.appointment_new, l.appointment_changed,
+			l.appointment_instance_zid, l.appointment_zid, t.text change_description,
+			a.appointment_day, TIME_TO_SEC(a.appointment_time) start,
+			a.appointment_duration duration, a.appointment_timeSlot slot,
+			a.groups, a.subjects, a.teachers, a.locations
+		FROM log AS l
+		JOIN appointments AS a USING (appointment_id)
+		LEFT JOIN texts AS t ON t.text_id = l.change_text_id
+		WHERE l.week_id = ? AND l.rooster_version_created <= ?
+		AND l.rooster_version_deleted > ?
+		AND ( l.appointment_state != 'normal' OR l.appointment_new
+			OR l.appointment_changed != '' )
+		ORDER BY a.appointment_day, a.appointment_time,
+			l.appointment_instance_zid, l.appointment_zid
+		EOQ, $week_id, $version, $version);
+
+	$holidays = db_all_assoc(<<<EOQ
+		SELECT holiday_name, holiday_start, holiday_end FROM holidays
+		WHERE sisy_id = ? AND holiday_start <= FROM_UNIXTIME(?) AND holiday_end >= FROM_UNIXTIME(?)
+		EOQ, $week['sisy_id'], $week['monday'] + 4*86400, $week['monday']);
+
+	html_start($_SERVER['EZ_PORTAL_INSTITUTION'].' - week '.$week['week']);
+	header_links(' &middot; '.blink(array('sisy' => $week['sisy_id']), $week['sisy_project'])); ?>
+<h2>Week <?=$week['year']?>-<?=$week['week']?> (<?=date('j-n', $week['monday'])?> t/m <?=date('j-n', $week['monday'] + 4*86400)?>)</h2>
+<p>Lesdagen: <?php foreach (array('ma', 'di', 'wo', 'do', 'vr') as $d)
+	echo($week[$d] ? $d.' ' : '<del>'.$d.'</del> '); ?>
+<?php	foreach ($holidays as $h) echo(' &middot; '.$h['holiday_name']); ?>.
+Laatste synchronisatie <?=$week['last_sync']?>.
+<?php	if ($version) { ?>
+<a href="index.php?q=*&amp;bw=w&amp;wk=<?=$week['week']?>">weekrooster</a>,
+<a href="index.php?q=*&amp;bw=b&amp;wk=<?=$week['week']?>">basisrooster</a>.
+<?php	} ?></p>
+
+<h3>Roosterversies</h3>
+<table class="info">
+<tr><th>versie</th><th>laatst gewijzigd</th><th>type</th><th>nieuw</th><th>vervallen</th>
+<th>klaar</th><th>basisgroepen</th></tr>
+<?php	$v = 0;
+	foreach ($roosters as $r) { $v++; ?>
+<tr><td><?=$v?></td><td><?=$r['last_modified']?></td><td><?=$r['rooster_type']?></td>
+<td><?=isset($created[$v]) ? $created[$v] : 0?></td><td><?=isset($deleted[$v]) ? $deleted[$v] : 0?></td>
+<td><?=yesno($r['rooster_ok'])?></td><td><?=$r['estgrps_id'] ? 'ja' : 'nee'?><?=$r['estgrps_comment'] ? ' ('.$r['estgrps_comment'].')' : ''?></td></tr>
+<?php	} ?>
+</table>
+
+<h3>Deelnameversies</h3>
+<table class="info">
+<tr><th>versie</th><th>laatst gewijzigd</th><th>nieuw</th><th>vervallen</th><th>klaar</th></tr>
+<?php	$v = 0;
+	foreach ($pversions as $p) { $v++; ?>
+<tr><td><?=$v?></td><td><?=$p['last_modified']?></td>
+<td><?=isset($p_created[$v]) ? $p_created[$v] : 0?></td><td><?=isset($p_deleted[$v]) ? $p_deleted[$v] : 0?></td>
+<td><?=yesno($p['pversion_ok'])?></td></tr>
+<?php	} ?>
+</table>
+
+<h3>Afspraakversies in versie <?=$version?></h3>
+<table class="info">
+<tr><th>toestand</th><th>extra</th><th>aantal</th></tr>
+<?php	foreach ($states as $s) { ?>
+<tr><td><?=state_name($s['appointment_state'])?></td><td><?=yesno($s['appointment_new'])?></td><td><?=$s['n']?></td></tr>
+<?php	} ?>
+</table>
+
+<h3>Wijzigingen (<?=count($changes)?>)</h3>
+<table class="info">
+<tr><th>dag</th><th>tijd</th><th>uur</th><th>toestand</th><th>gewijzigd</th><th>groepen</th>
+<th>vakken</th><th>docenten</th><th>lokalen</th><th>omschrijving</th><th>afspraak</th></tr>
+<?php	foreach ($changes as $c) {
+		$state = state_name($c['appointment_state']);
+		if ($c['appointment_new'] && $c['appointment_state'] != 'new') $state .= ' (extra)'; ?>
+<tr><td><?=$c['appointment_day'] >= 1 && $c['appointment_day'] <= 7 ? isodayname($c['appointment_day']) : '?'?></td>
+<td><?=hhmm($c['start'])?>-<?=hhmm($c['start'] + $c['duration'])?></td>
+<td><?=$c['slot'] ? $c['slot'] : ''?></td><td><?=$state?></td>
+<td><?=changed_names($c['appointment_changed'])?></td>
+<td><?=rlinks($c['groups'], $week['week'])?></td><td><?=htmlenc($c['subjects'])?></td>
+<td><?=rlinks($c['teachers'], $week['week'])?></td><td><?=rlinks($c['locations'], $week['week'])?></td>
+<td><?=htmlenc((string)$c['change_description'])?></td>
+<td class="tiny"><?=$c['appointment_instance_zid']?>/<?=$c['appointment_zid']?></td></tr>
+<?php	} ?>
+</table>
+<?php	html_end();
+}
+
+function page_entity($entity_id) {
+	global $access_info;
+	$entity = db_single_row('SELECT * FROM entities WHERE entity_id = ?', $entity_id);
+	if (!$entity) fatal("entity $entity_id bestaat niet");
+
+	$zids = db_all_assoc(<<<EOQ
+		SELECT z.*, s.*, b.bos_name, p.entity_id parent_id, p.entity_name parent_name
+		FROM entity_zids AS z
+		JOIN sisys AS s USING (sisy_id)
+		LEFT JOIN boss AS b ON b.bos_id = z.bos_id
+		LEFT JOIN entities AS p ON p.entity_id = z.parent_entity_id
+		WHERE z.entity_id = ?
+		ORDER BY s.sisy_year DESC, s.sisy_id DESC
+		EOQ, $entity_id);
+
+	// only show entities from roosterprojecten that this user may see
+	$allowed = array_filter($zids, function ($z) use ($access_info) {
+		return canViewProjectSchedules($access_info, $z); });
+	if (count($zids) && !count($allowed)) require_allowed(reset($zids));
+	$names = count($allowed) && show_names(reset($allowed));
+
+	$user = ($entity['entity_type'] == 'PERSOON') ?
+		db_single_row('SELECT * FROM users WHERE entity_id = ?', $entity_id) : NULL;
+
+	$children = db_all_assoc(<<<EOQ
+		SELECT e.entity_id, e.entity_name, e.entity_type, s.sisy_project, s.sisy_year
+		FROM entity_zids AS z
+		JOIN entities AS e USING (entity_id)
+		JOIN sisys AS s USING (sisy_id)
+		WHERE z.parent_entity_id = ? AND e.entity_visible
+		ORDER BY s.sisy_year DESC, e.entity_type, e.entity_name
+		EOQ, $entity_id);
+
+	$type_names = array('PERSOON' => 'persoon', 'LOKAAL' => 'lokaal', 'LESGROEP' => 'lesgroep',
+		'VAK' => 'vak', 'CATEGORIE' => 'afdeling', 'STAMKLAS' => 'stamklas');
+
+	html_start($_SERVER['EZ_PORTAL_INSTITUTION'].' - '.$entity['entity_name']);
+	header_links(); ?>
+<h2><?=$type_names[$entity['entity_type']]?> <?=$entity['entity_name']?></h2>
+<p><?=rlink($entity['entity_name'], 'rooster')?><?=$entity['entity_visible'] ? '' : ' (gearchiveerd/verborgen)'?></p>
+<?php	if ($user) { ?>
+<table class="info">
+<?php		if ($names) { ?>
+<tr><td>naam</td><td><?=full_name($user)?></td></tr>
+<?php		} ?>
+<tr><td>soort</td><td><?=implode(', ', array_filter(array(
+		$user['isEmployee'] ? 'medewerker' : '', $user['isStudent'] ? 'leerling' : '',
+		$user['isFamilyMember'] ? 'ouder/verzorger' : '')))?></td></tr>
+<tr><td>rollen</td><td><?=implode(', ', roles($user))?></td></tr>
+</table>
+<?php	} ?>
+<h3>Roosterprojecten</h3>
+<table class="info">
+<tr><th>jaar</th><th>project</th><th>vestiging</th><th>onderdeel van</th><th>Zermelo id</th></tr>
+<?php	foreach ($allowed as $z) { ?>
+<tr><td><?=$z['sisy_year']?></td><td><?=blink(array('sisy' => $z['sisy_id']), $z['sisy_project'])?></td>
+<td><?=$z['bos_name']?></td>
+<td><?=$z['parent_id'] ? blink(array('e' => $z['parent_id']), $z['parent_name']) : ''?></td>
+<td><?=$z['entity_zid']?></td></tr>
+<?php	} ?>
+</table>
+<?php	if (count($children)) { ?>
+<h3>Groepen</h3>
+<table class="info">
+<tr><th>jaar</th><th>project</th><th>groep</th><th>soort</th></tr>
+<?php		foreach ($children as $c) { ?>
+<tr><td><?=$c['sisy_year']?></td><td><?=$c['sisy_project']?></td>
+<td><?=rlink($c['entity_name'])?></td><td><?=$type_names[$c['entity_type']]?></td></tr>
+<?php		} ?>
+</table>
+<?php	}
+	html_end();
+}
+
+if (isset($_GET['sisy'])) page_sisy((int)$_GET['sisy']);
+else if (isset($_GET['week'])) page_week((int)$_GET['week']);
+else if (isset($_GET['e'])) page_entity((int)$_GET['e']);
+else page_overview();
+
+?>
