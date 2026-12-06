@@ -4,8 +4,10 @@
 // checks time_axis_entries() with the times of the OVC: lessons of 40
 // minutes, breaks K (20), G (30) and W (10) at other times in OB and BB
 $common = file_get_contents(dirname(__FILE__).'/../common.php');
-function config($k) { return array('TIME_AXIS_GROUPS' => '1,2,3|4,5,6',
+$groups = '1,2,3|4,5,6';
+function config($k) { global $groups; return array('TIME_AXIS_GROUPS' => $groups,
 	'TIME_AXIS_BREAKS' => '10:W,20:K,30:G')[$k]; }
+function htmlenc($s) { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 function sec($hm) { list($h, $m) = explode(':', $hm); return 3600*$h + 60*$m; }
 function hm($s) { return sprintf('%d:%02d', intdiv($s, 3600), intdiv($s%3600, 60)); }
 // stub database: lessons of a basisrooster week
@@ -48,6 +50,11 @@ if (count($one) == 1 && isset($one[0][sec('8:30')]) && $one[0][sec('8:30')] === 
 else { $failures++; echo("FAIL one column: ".json_encode($one)."\n"); }
 if ($axis['end'] === sec('16:10')) echo("ok   end of the day 16:10\n");
 else { $failures++; echo("FAIL end of the day: ".json_encode($axis['end'])."\n"); }
+// columns with names: O/B, the same entries
+$groups = 'O=1,2,3|B=4,5,6';
+$named = project_time_axis(2);
+if ($named['labels'] === array('O', 'B') && $named['entries'] === $e) echo("ok   named columns O, B\n");
+else { $failures++; echo("FAIL named columns ".json_encode($named['labels'])."\n"); }
 // the stored form (json) gives the same axis back
 if (json_decode(json_encode($e), true) === $e) echo("ok   json round trip\n");
 else { $failures++; echo("FAIL json round trip\n"); }

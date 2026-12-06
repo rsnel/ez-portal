@@ -747,23 +747,39 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 	$lines = array_keys($axis);
 	if (!count($lines)) for ($t = 3600*ceil($day_start/3600); $t < $day_end; $t += 3600) $lines[] = $t;
 
-	// the labels of the time axis: per line the time and the numbers, adjacent
-	// columns with the same number at the same time are joined
+	// the times of the time axis: on their lines
 	$axis_html = array();
-	foreach ($lines as $t) {
-		$top = px($t - $day_start);
-		$axis_html[] = '<div class="tijdlabel tijd" style="top: '.$top.'px">'.hhmm($t).'</div>';
+	foreach ($lines as $t)
+		$axis_html[] = '<div class="tijdlabel tijd" style="top: '.px($t - $day_start).'px">'.
+			hhmm($t).'</div>';
+
+	// the lesson periods and breaks: in the middle of the time they label
+	// (until the next entry in the same column, or the end of the day);
+	// adjacent columns with the same label at the same time are joined (and
+	// so centered between the columns, under the '/' of the header)
+	$axis_end = ($day_end_axis !== NULL) ? $day_end_axis : $day_end;
+	$col_starts = array();
+	foreach ($axis_entries as $c => $entries) $col_starts[$c] = array_keys($entries);
+	$span_end = function ($c, $t) use ($col_starts, $axis_end) {
+		foreach ($col_starts[$c] as $s) if ($s > $t) return $s;
+		return $axis_end;
+	};
+	foreach ($axis as $t => $labels_at_t) {
 		$c = 0;
 		while ($c < $ncols) {
-			$u = isset($axis[$t][$c]) ? $axis[$t][$c] : NULL;
+			$u = isset($labels_at_t[$c]) ? $labels_at_t[$c] : NULL;
 			$span = 1;
-			while ($u !== NULL && $c + $span < $ncols && isset($axis[$t][$c + $span]) &&
-				$axis[$t][$c + $span] == $u) $span++;
-			// breaks (K, G, W) look different from lesson periods
-			if ($u !== NULL) $axis_html[] = '<div class="tijdlabel uur'.
-				(ctype_digit($u) ? '' : ' pauze').'" style="top: '.$top.
-				'px; left: calc(var(--tijd) + '.$c.' * var(--uur)); width: calc('.$span.
-				' * var(--uur))">'.$u.'</div>';
+			while ($u !== NULL && $c + $span < $ncols && isset($labels_at_t[$c + $span]) &&
+				$labels_at_t[$c + $span] === $u) $span++;
+			if ($u !== NULL) {
+				$end = $span_end($c, $t);
+				for ($k = 1; $k < $span; $k++) $end = min($end, $span_end($c + $k, $t));
+				// breaks (K, G, W) look different from lesson periods
+				$axis_html[] = '<div class="tijdlabel uur'.(ctype_digit($u) ? '' : ' pauze').
+					'" style="top: '.px(($t + $end)/2 - $day_start).
+					'px; left: calc(var(--tijd) + '.$c.' * var(--uur)); width: calc('.$span.
+					' * var(--uur))">'.$u.'</div>';
+			}
 			$c += $span;
 		}
 	}
@@ -772,7 +788,16 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 	unset($list);
 ?>
 <div id="rooster" class="tijden" style="--kolommen: <?=$ncols?>">
-<div class="kop as"><span class="tijd"></span><?php foreach ($axis_labels as $label) { ?><span class="uur"><?=$label?></span><?php } ?></div>
+<div class="kop as">
+<?php	// the names of the columns (O/B): every name centered above its column,
+	// a '/' between two columns (above the labels that they share)
+	foreach ($axis_labels as $c => $label) { ?>
+<span style="left: calc(var(--tijd) + <?=$c?>.5 * var(--uur))"><?=$label?></span>
+<?php		if ($c + 1 < count($axis_labels)) { ?>
+<span style="left: calc(var(--tijd) + <?=$c + 1?> * var(--uur))">/</span>
+<?php		}
+	} ?>
+</div>
 <?php	for ($j = 1; $j <= 5; $j++) { ?>
 <div class="kop"><?=isodayname($j)?> <?=date("j-n", strtotime('+'.($j - 1).' days', $thismonday))?></div>
 <?php	} ?>

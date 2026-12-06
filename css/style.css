@@ -190,8 +190,10 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 	display: grid;
 	/* time axis: a column with times (--tijd) and --kolommen columns with
 	   lesson period numbers (--uur each), then the five days */
-	--tijd: 2.8em;
-	--uur: 1.6em;
+	/* in px: an em in a variable would depend on the font size where it is
+	   used, and the labels and the header must use the same positions */
+	--tijd: 34px;
+	--uur: 18px;
 	/* one line of text is 10 minutes (PX_PER_MINUTE = 1.5 in index.php) */
 	line-height: 15px;
 	/* horizontal room between lessons next to each other, and between the
@@ -237,22 +239,16 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 	font-weight: normal;
 	color: #808080;
 }
-/* header of the time axis: the names of the columns (e.g. 1-3, 4-6) */
+/* header of the time axis: the names of the columns (O/B), every name and
+   '/' centered on its position */
 #rooster.tijden .kop.as {
-	font-size: 9px;
+	position: relative;
 	font-weight: normal;
 	white-space: nowrap;
-	text-align: left;
 }
 #rooster.tijden .kop.as span {
-	display: inline-block;
-	text-align: center;
-}
-#rooster.tijden .kop.as span.tijd {
-	width: var(--tijd);
-}
-#rooster.tijden .kop.as span.uur {
-	width: var(--uur);
+	position: absolute;
+	transform: translateX(-50%);
 }
 #rooster.tijden .lijn {
 	position: absolute;

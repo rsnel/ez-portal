@@ -46,6 +46,31 @@ with sync_playwright() as p:
     check(worst < 0.6, 'every line goes through the middle of the x-height (worst %.2fpx, %d labels)' % (worst, len(res)))
     check(min(r['top'] for r in res) >= 0, 'room above the first label (%.1fpx)' % min(r['top'] for r in res))
     check(any(r['text'] == '16:10' for r in res), 'the end of the day 16:10 is on the axis')
+    # header O/B and the position of the period labels
+    pos = pg.evaluate('''() => {
+        const head = [...document.querySelectorAll('#rooster .kop.as span')].map(s => {
+            const r = s.getBoundingClientRect(); return {text: s.textContent, x: (r.left + r.right)/2}; });
+        const axis = document.querySelector('#rooster .tijdas');
+        const ar = axis.getBoundingClientRect();
+        const lines = [...axis.querySelectorAll('.tijdlabel.tijd')].map(l => ar.top + axis.clientTop + l.offsetTop);
+        const labels = [...axis.querySelectorAll('.tijdlabel.uur')].map(l => {
+            const range = document.createRange(); range.selectNodeContents(l);
+            const r = range.getBoundingClientRect();
+            return {text: l.textContent, x: (r.left + r.right)/2, y: ar.top + axis.clientTop + l.offsetTop}; });
+        return {head, lines, labels};
+    }''')
+    head = {h['text']: h['x'] for h in pos['head']}
+    check(''.join(h['text'] for h in pos['head']) == 'O/B', 'header O/B (%s)' % ''.join(h['text'] for h in pos['head']))
+    under = {'O': 0, 'B': 0, '/': 0}
+    bad = []
+    for l in pos['labels']:
+        near = [k for k, x in head.items() if abs(x - l['x']) < 0.6]
+        if near: under[near[0]] += 1
+        else: bad.append(l['text'])
+    check(not bad and all(under.values()), 'period labels under O, B or / (%s)%s' % (under, ' bad: ' + str(bad) if bad else ''))
+    mids = [(a + b)/2 for i, a in enumerate(pos['lines']) for b in pos['lines'][i+1:]]
+    off = [l['text'] for l in pos['labels'] if min(abs(m - l['y']) for m in mids) > 0.8]
+    check(not off, 'period labels halfway between two time lines' + (' (not: %s)' % off if off else ''))
     check(not errors, 'no javascript errors ' + str(errors))
     b.close()
 print('failures:', fails)

@@ -6,7 +6,7 @@ $bw = isset($argv[1]) ? $argv[1] : 'w';
 date_default_timezone_set('Europe/Amsterdam');
 function fatal($s) { throw new Exception($s); }
 function config($k) {
-	if ($k == 'TIME_AXIS_GROUPS') return getenv('AXIS') ? '1,2,3|4,5,6' : '';
+	if ($k == 'TIME_AXIS_GROUPS') return getenv('AXIS') ? 'O=1,2,3|B=4,5,6' : '';
 	if ($k == 'TIME_AXIS_BREAKS') return '10:W,20:K,30:G';
 	return ($k == 'TEACHERS_UPPERCASE' || $k == 'GROUPS_UPPERCASE') ? (getenv('UPPER') ? 'true' : 'false') : ''; }
 // lessons of the whole week for the time axis (AXIS=1): OVC times, onderbouw

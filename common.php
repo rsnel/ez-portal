@@ -945,15 +945,22 @@ function display_teacher($names) {
 }
 
 // the columns of lesson period numbers in the time axis, from config
-// TIME_AXIS_GROUPS: years separated by commas, columns by '|', e.g.
-// '1,2,3|4,5,6' for onderbouw and bovenbouw; returns array of arrays of
-// years, empty if not configured
-function time_axis_columns() {
+// TIME_AXIS_GROUPS: years separated by commas, columns by '|', every column
+// with an optional name, e.g. 'O=1,2,3|B=4,5,6' for onderbouw and bovenbouw;
+// returns array of arrays of years (empty if not configured), and the names
+// in $names (the years, like 1-3, for a column without name)
+function time_axis_columns(&$names = NULL) {
 	$cols = array();
+	$names = array();
 	foreach (explode('|', config('TIME_AXIS_GROUPS')) as $col) {
+		$name = NULL;
+		if (strpos($col, '=') !== false) list($name, $col) = explode('=', $col, 2);
 		$years = array();
 		foreach (explode(',', $col) as $y) if (trim($y) !== '') $years[] = (int)trim($y);
-		if (count($years)) $cols[] = $years;
+		if (!count($years)) continue;
+		$cols[] = $years;
+		$names[] = ($name !== NULL && trim($name) !== '') ? htmlenc(trim($name)) :
+			time_axis_column_label($years);
 	}
 	return $cols;
 }
@@ -1059,8 +1066,8 @@ function time_axis_entries($sisy_id, $cols, &$end = NULL) {
 // time_axes (sql/migrations/2026-12-06-time_axes.sql) for these settings,
 // $recompute forces a new computation (sync.php does that after every run)
 function project_time_axis($sisy_id, $recompute = false) {
-	$cols = time_axis_columns();
-	$labels = count($cols) ? array_map('time_axis_column_label', $cols) : array('');
+	$cols = time_axis_columns($labels);
+	if (!count($cols)) $labels = array('');
 	if (!count($cols)) $cols = array(NULL);
 	$hash = md5(json_encode(array($cols, config('TIME_AXIS_BREAKS'))));
 
