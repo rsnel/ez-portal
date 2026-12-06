@@ -26,6 +26,7 @@ $config_defaults = array(
 	'TIMEZONE' => 'Europe/Amsterdam',
 	'CAPITALIZE' => 'none',
 	'RESPECT_HOLIDAYS' => 'true',
+	'TEACHERS_UPPERCASE' => 'false',
 	'ROOMS_SECONDARY_BRANCHES' => 'true',
 	'APPOINTMENT_EXTRA_FIELDS' => 'changeDescription,timeChanged,locationChanged,teacherChanged,groupChanged,locations'
 );
@@ -894,6 +895,14 @@ function capitalize_group($name) {
 
 function capitalize_subject($name) {
 	return capitalize($name, 'VAK');
+}
+
+// how teacher codes are shown (a single code or a comma separated list), with
+// config TEACHERS_UPPERCASE = true: SNEL instead of snel; this changes only
+// what is shown, links and searches keep using the stored name
+function display_teacher($names) {
+	if (config('TEACHERS_UPPERCASE') != 'true') return $names;
+	return htmlenc(strtoupper(html_entity_decode($names, ENT_QUOTES, 'UTF-8')));
 }
 
 function capitalize_teacher($name) {

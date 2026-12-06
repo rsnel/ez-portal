@@ -353,8 +353,8 @@ case 'PERSOON':
 	if ($isWhat['isEmployee']) {
 		$data = master_query($entity_id, 'teachers', $rooster_version,
 			$participations_version, $week_id, $estgrps_id);
-		if ($entity_multiple) $type = 'docenten '.$entity_name;
-		else $type = 'docent '.$entity_name;
+		if ($entity_multiple) $type = 'docenten '.display_teacher($entity_name);
+		else $type = 'docent '.display_teacher($entity_name);
 	}
 	break;
 case 'VAK':
@@ -394,12 +394,12 @@ function vakmatch($vak, $match) {
 }
 
 
-function add(&$info, $name, $void = '') {
+function add(&$info, $name, $void = '', $teachers = false) {
         global $entity_name;
         if ($name == $entity_name) return;
         if ($name == '') {
                 if ($void) $info[] = $void;
-        } else $info[] = make_link($name, enccommabr($name));
+        } else $info[] = make_link($name, enccommabr($teachers ? display_teacher($name) : $name));
 
 }
 
@@ -498,7 +498,7 @@ function print_diff($row) {
                 if ($row['s_subjects'] != '' && !vakmatch($row['s_subjects'], $row['s_groups'])) $output[] = htmlenc($row['s_subjects']);
         }
         if ($row['f_teachers'] != $row['s_teachers']) {
-                if ($row['s_teachers'] != '') $output[] = make_link($row['s_teachers']);//, NULL, $row[DAG2]);
+                if ($row['s_teachers'] != '') $output[] = make_link($row['s_teachers'], display_teacher($row['s_teachers']));//, NULL, $row[DAG2]);
                 else $output[] = '<span class="unknown">DOC?</span>';
         }
         if ($row['f_locations'] != $row['s_locations']) {
@@ -564,7 +564,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 <p>Klassen:
 <?php foreach ($res_klas as $entity_name) { echo(' '.make_link($entity_name)); }; ?>
 <p>Docenten:
-<?php foreach ($res_doc as $entity_name) { echo(' '.make_link($entity_name)); }; ?>
+<?php foreach ($res_doc as $entity_name) { echo(' '.make_link($entity_name, display_teacher($entity_name))); }; ?>
 <p>Lokalen:
 <?php foreach ($res_lok as $entity_name) { echo(' '.make_link($entity_name)); }; ?>
 <!--<p>Vakken:
@@ -651,7 +651,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 
 		$info = array();
 		add_lv($info, $les['f_groups'], $les['f_subjects']);
-		add($info, $les['f_teachers']);
+		add($info, $les['f_teachers'], '', true);
 		add($info, $les['f_locations']);
 
 		$title = hhmm($les['f_t']).'-'.hhmm($les['f_t'] + $les['f_dur']);

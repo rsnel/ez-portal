@@ -8,13 +8,14 @@ date_default_timezone_set('Europe/Amsterdam');
 function fatal($s) { fwrite(STDERR, "fatal: $s\n"); exit(1); }
 function htmlenc($s) { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 function dereference($a, $k) { if (!array_key_exists($k, $a)) fatal("no $k"); return $a[$k]; }
-function config($k) { return 'TRUE'; }
+function config($k) { return $k == 'TEACHERS_UPPERCASE' ? 'true' : 'TRUE'; }
 function html_start($t = '', $s = '') { echo("<html><head><link rel=stylesheet href=".dirname(__FILE__)."/../css/style.css></head><body><div class=container>\n"); }
 function html_end() { echo("</div></body></html>\n"); }
 $common = file_get_contents(dirname(__FILE__).'/../common.php');
 preg_match('/function isodayname.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function canViewProjectSchedules.*?\nfunction canViewOwn/s', $common, $m); eval(substr($m[0], 0, -strlen("\nfunction canViewOwn")));
 preg_match('/function canViewProjectNames.*?\n}\n/s', $common, $m); eval($m[0]);
+preg_match('/function display_teacher.*?\n}\n/s', $common, $m); eval($m[0]);
 function get_access_info() { return array('isStudent' => 0, 'isEmployee' => 1, 'entity_name' => 'snel'); }
 $sisy = array('sisy_id' => 2, 'sisy_zid' => 7, 'sisy_year' => 2026, 'sisy_school' => 'OVC', 'sisy_project' => 'ovc 2026-2027',
 	'sisy_archived' => 0, 'studentCanViewOwnSchedule' => 1, 'studentCanViewProjectSchedules' => 1, 'studentCanViewProjectNames' => 0,
@@ -49,6 +50,12 @@ function db_all_assoc($q) {
 		array('appointment_state' => 'normal', 'appointment_new' => 0, 'appointment_changed' => 'time,teacher',
 		'appointment_instance_zid' => 78, 'appointment_zid' => 111, 'change_description' => NULL, 'appointment_day' => 3, 'start' => 59400, 'duration' => 3000, 'slot' => 0,
 		'groups' => '', 'subjects' => 'act', 'teachers' => 'kora,snel', 'locations' => ''));
+	if (strpos($q, 'first_yw')) { $now = 100*(int)date('o') + (int)date('W'); return array(
+		array('sisy_id' => 2, 'entity_id' => 20, 'entity_name' => '6V1', 'entity_type' => 'STAMKLAS', 'first_yw' => $now - 10, 'last_yw' => $now + 20, 'n_weeks' => 12, 'n_lessons' => 30, 'n_solo' => 30, 'subjects' => 'men'),
+		array('sisy_id' => 2, 'entity_id' => 21, 'entity_name' => '6V.wisB1', 'entity_type' => 'LESGROEP', 'first_yw' => $now - 10, 'last_yw' => $now - 3, 'n_weeks' => 7, 'n_lessons' => 28, 'n_solo' => 28, 'subjects' => 'wisB'),
+		array('sisy_id' => 2, 'entity_id' => 22, 'entity_name' => '6V2', 'entity_type' => 'STAMKLAS', 'first_yw' => $now + 2, 'last_yw' => $now + 2, 'n_weeks' => 1, 'n_lessons' => 1, 'n_solo' => 0, 'subjects' => NULL),
+		array('sisy_id' => 1, 'entity_id' => 23, 'entity_name' => '5V1', 'entity_type' => 'STAMKLAS', 'first_yw' => 201935, 'last_yw' => 202026, 'n_weeks' => 35, 'n_lessons' => 70, 'n_solo' => 70, 'subjects' => 'men,lo'));
+	}
 	if (strpos($q, 'COUNT(*) n') && strpos($q, 'STAMKLAS')) return array(
 		array('entity_id' => 6, 'entity_name' => '6V1', 'n' => 30),
 		array('entity_id' => 6, 'entity_name' => '6V2', 'n' => 4),
@@ -76,7 +83,7 @@ function db_single_row($q) {
 	if (strpos($q, 'FROM sisys WHERE')) return $sisy;
 	if (strpos($q, 'FROM weeks JOIN sisys')) return $sisy + array('week_id' => 10, 'year' => 2026, 'week' => 50, 'monday' => mktime(0,0,0,12,7,2026), 'ma' => 1, 'di' => 1, 'wo' => 1, 'do' => 1, 'vr' => 0, 'last_sync' => 'wk49');
 	if (strpos($q, 'FROM entities WHERE')) return array('entity_id' => 3, 'entity_name' => $GLOBALS['etype'] == 'PERSOON' ? 'snel' : '6V', 'entity_type' => $GLOBALS['etype'], 'entity_visible' => 1);
-	if (strpos($q, 'FROM users WHERE')) return $user;
+	if (strpos($q, 'FROM users WHERE')) return getenv('AS_STUDENT') ? array_merge($user, array('isStudent' => 1, 'isEmployee' => 0)) : $user;
 	fwrite(STDERR, "unknown single: $q\n"); return NULL;
 }
 $src = file_get_contents(dirname(__FILE__).'/../browse.php');

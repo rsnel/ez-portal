@@ -29,10 +29,10 @@ function blink($params, $text) {
 }
 
 // a comma separated list of names, every name links to its schedule
-function rlinks($names, $wk = '') {
+function rlinks($names, $wk = '', $teachers = false) {
 	if ($names == '') return '';
-	return implode(', ', array_map(function ($n) use ($wk) { return rlink($n, NULL, $wk); },
-		explode(',', $names)));
+	return implode(', ', array_map(function ($n) use ($wk, $teachers) {
+		return rlink($n, $teachers ? display_teacher($n) : NULL, $wk); }, explode(',', $names)));
 }
 
 function hhmm($seconds) {
@@ -361,7 +361,7 @@ function page_sisy($sisy_id) {
 <table class="info">
 <tr><th>afkorting</th><?=$names ? '<th>naam</th>' : ''?><th>rollen</th></tr>
 <?php	foreach ($teachers as $t) { ?>
-<tr><td><?=rlink($t['entity_name'])?> <?=blink(array('e' => $t['entity_id']), '&#9432;')?></td>
+<tr><td><?=rlink($t['entity_name'], display_teacher($t['entity_name']))?> <?=blink(array('e' => $t['entity_id']), '&#9432;')?></td>
 <?=$names ? '<td>'.full_name($t).'</td>' : ''?><td><?=implode(', ', roles($t))?></td></tr>
 <?php	} ?>
 </table>
@@ -528,12 +528,103 @@ Laatste synchronisatie <?=$week['last_sync']?>.
 <td><?=$c['slot'] ? $c['slot'] : ''?></td><td><?=$state?></td>
 <td><?=changed_names($c['appointment_changed'])?></td>
 <td><?=rlinks($c['groups'], $week['week'])?></td><td><?=htmlenc($c['subjects'])?></td>
-<td><?=rlinks($c['teachers'], $week['week'])?></td><td><?=rlinks($c['locations'], $week['week'])?></td>
+<td><?=rlinks($c['teachers'], $week['week'], true)?></td><td><?=rlinks($c['locations'], $week['week'])?></td>
 <td><?=htmlenc((string)$c['change_description'])?></td>
 <td class="tiny"><?=$c['appointment_instance_zid']?>/<?=$c['appointment_zid']?></td></tr>
 <?php	} ?>
 </table>
 <?php	html_end();
+}
+
+// in which groups (stamklassen and lesgroepen) a teacher teaches or a
+// student takes part, over all synced weeks, per schoolInSchoolYear;
+// only lessons of the newest schedule version of every week, replaced
+// versions (invalid) are not counted; returns rows with first and last
+// week (year*100 + week), number of weeks and lessons (cancelled lessons
+// count as weeks, not as lessons) and the subjects
+function entity_groups_history($entity_id, $as) {
+	if ($as == 'teacher') $from = <<<EOQ
+		FROM entities2egrps AS me
+		JOIN appointments AS a ON a.teachers_egrp_id = me.egrp_id
+		JOIN log AS l ON l.appointment_id = a.appointment_id
+		EOQ;
+	else $from = <<<EOQ
+		FROM entities2egrps AS me
+		JOIN participations AS p ON p.students_egrp_id = me.egrp_id
+			AND p.participations_version_deleted = 2147483647
+		JOIN log AS l ON l.week_id = p.week_id
+			AND l.appointment_instance_zid = p.appointment_instance_zid
+		JOIN appointments AS a ON a.appointment_id = l.appointment_id
+		EOQ;
+
+	// solo: lessons where this is the only group, a group that only occurs
+	// in combined lessons is probably not 'his/her' group
+	return db_all_assoc(<<<EOQ
+		SELECT w.sisy_id, g.entity_id, g.entity_name, g.entity_type,
+			MIN(100*w.year + w.week) first_yw, MAX(100*w.year + w.week) last_yw,
+			COUNT(DISTINCT w.week_id) n_weeks,
+			SUM(l.appointment_state != 'cancelled') n_lessons,
+			SUM(l.appointment_state != 'cancelled' AND a.groups NOT LIKE '%,%') n_solo,
+			GROUP_CONCAT(DISTINCT NULLIF(a.subjects, '') ORDER BY a.subjects) subjects
+		$from
+		JOIN weeks AS w ON w.week_id = l.week_id
+		JOIN entities2egrps AS ge ON ge.egrp_id = a.groups_egrp_id
+		JOIN entities AS g ON g.entity_id = ge.entity_id
+		WHERE me.entity_id = ? AND l.rooster_version_deleted = 2147483647
+		AND l.appointment_state != 'invalid'
+		AND g.entity_type IN ('STAMKLAS', 'LESGROEP')
+		GROUP BY w.sisy_id, g.entity_id
+		EOQ, $entity_id);
+}
+
+function yw($yw) {
+	return intdiv($yw, 100).'-'.($yw%100);
+}
+
+// table of entity_groups_history(), only for the projects in $allowed
+function show_groups_history($rows, $allowed, $as) {
+	$sisys = array();
+	foreach ($allowed as $z) $sisys[$z['sisy_id']] = $z;
+	$now = 100*(int)date('o') + (int)date('W');
+	$status_order = array('nu' => 0, 'komt nog' => 1, 'geweest' => 2);
+
+	$list = array();
+	foreach ($rows as $r) {
+		if (!isset($sisys[$r['sisy_id']])) continue;
+		if ($r['last_yw'] < $now) $r['status'] = 'geweest';
+		else if ($r['first_yw'] > $now) $r['status'] = 'komt nog';
+		else $r['status'] = 'nu';
+		$r['sisy'] = $sisys[$r['sisy_id']];
+		$list[] = $r;
+	}
+	usort($list, function ($a, $b) use ($status_order) {
+		return $b['sisy']['sisy_year'] <=> $a['sisy']['sisy_year'] ?:
+			$status_order[$a['status']] <=> $status_order[$b['status']] ?:
+			($a['entity_type'] != 'STAMKLAS') <=> ($b['entity_type'] != 'STAMKLAS') ?:
+			strnatcasecmp($a['entity_name'], $b['entity_name']);
+	});
+
+	if (!count($list)) { ?>
+<p>Niets gevonden in de ingelezen weken.</p>
+<?php		return;
+	} ?>
+<table class="info">
+<tr><th>jaar</th><th>groep</th><th>soort</th><th>vakken</th><th>status</th>
+<th>eerste week</th><th>laatste week</th><th>weken</th><th>lessen</th></tr>
+<?php	foreach ($list as $r) {
+		// a student in a group that only occurs in combined lessons
+		$combined = ($as == 'student' && $r['n_solo'] == 0); ?>
+<tr<?=$combined ? ' class="grijs" title="alleen in gecombineerde lessen"' : ''?>>
+<td><?=$r['sisy']['sisy_year']?></td><td><?=rlink($r['entity_name'])?></td>
+<td><?=$r['entity_type'] == 'STAMKLAS' ? 'stamklas' : 'lesgroep'?></td>
+<td><?=str_replace(',', ', ', (string)$r['subjects'])?></td><td><?=$r['status']?></td>
+<td><?=yw($r['first_yw'])?></td><td><?=yw($r['last_yw'])?></td>
+<td><?=$r['n_weeks']?></td><td><?=$r['n_lessons']?></td></tr>
+<?php	} ?>
+</table>
+<?php	if ($as == 'student') { ?>
+<p class="tiny">Grijs: groepen die alleen voorkomen in lessen samen met andere groepen.</p>
+<?php	}
 }
 
 function page_entity($entity_id) {
@@ -574,7 +665,7 @@ function page_entity($entity_id) {
 
 	html_start($_SERVER['EZ_PORTAL_INSTITUTION'].' - '.$entity['entity_name']);
 	header_links(); ?>
-<h2><?=$type_names[$entity['entity_type']]?> <?=$entity['entity_name']?></h2>
+<h2><?=$type_names[$entity['entity_type']]?> <?=($user && $user['isEmployee']) ? display_teacher($entity['entity_name']) : $entity['entity_name']?></h2>
 <p><?=rlink($entity['entity_name'], 'rooster')?><?=$entity['entity_visible'] ? '' : ' (gearchiveerd/verborgen)'?></p>
 <?php	if ($user) { ?>
 <table class="info">
@@ -602,7 +693,15 @@ function page_entity($entity_id) {
 <td><?=$z['entity_zid']?></td></tr>
 <?php	} ?>
 </table>
-<?php	if (count($children)) { ?>
+<?php	if ($user && $user['isEmployee']) { ?>
+<h3>Geeft les aan</h3>
+<?php		show_groups_history(entity_groups_history($entity_id, 'teacher'), $allowed, 'teacher');
+	}
+	if ($user && $user['isStudent']) { ?>
+<h3>Groepen</h3>
+<?php		show_groups_history(entity_groups_history($entity_id, 'student'), $allowed, 'student');
+	}
+	if (count($children)) { ?>
 <h3>Groepen</h3>
 <table class="info">
 <tr><th>jaar</th><th>project</th><th>groep</th><th>soort</th></tr>

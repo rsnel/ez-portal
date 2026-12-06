@@ -268,3 +268,6 @@ table.info th {
 p.lijst {
 	line-height: 1.6;
 }
+table.info tr.grijs td, table.info tr.grijs a {
+	color: #909090;
+}
