@@ -5,10 +5,10 @@ require_once('common.php');
 require_once('zportal.php');
 
 // sync.php must not run at the same time (they both create entities, groups, ...)
-while (!lock_acquire('appointments', 'updating metadata')) {
-	echo("lock busy, waiting...\n");
-	sleep(3);
-}
+// --nowait: stop if another sync or update is running (for cron)
+$options = cli_options(array('--nowait'), 'update.php [--nowait]');
+
+lock_acquire_or_wait('appointments', 'updating metadata', isset($options['--nowait']));
 
 // set the token of someone that canViewProjectSchedules and canViewProjectNames
 set_employee_token();

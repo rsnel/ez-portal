@@ -3,14 +3,16 @@
 require_once('common.php');
 require_once('zportal.php');
 
-while (!lock_acquire('appointments', 'updating appointments')) {
-	echo("lock busy, waiting...\n");
-	sleep(3);
-}
+// --all-weeks: also the weeks before the current week (to catch up once),
+//              otherwise only the current week and the weeks after it
+// --nowait:    stop if another sync or update is running (for cron)
+$options = cli_options(array('--all-weeks', '--nowait'), 'sync.php [--all-weeks] [--nowait]');
+
+lock_acquire_or_wait('appointments', 'updating appointments', isset($options['--nowait']));
 
 set_employee_token();
 
-$weeks = get_weeks_to_update();
+$weeks = get_weeks_to_update(isset($options['--all-weeks']));
 
 echo('updating appointments in '.count($weeks)." weeks\n");
 

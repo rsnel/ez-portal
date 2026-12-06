@@ -642,6 +642,31 @@ function lock_name($type) {
 	return 'ez-portal:'.config('MYSQL_DBNAME').':'.$type;
 }
 
+// command line options of the scripts: returns the options that were given,
+// fatal on an unknown option
+function cli_options($allowed, $usage) {
+	global $argv;
+	$given = array();
+	foreach (array_slice($argv, 1) as $arg) {
+		if (!in_array($arg, $allowed)) fatal("unknown option $arg, usage: $usage");
+		$given[$arg] = true;
+	}
+	return $given;
+}
+
+// take the lock, with --nowait: stop (successfully) if someone else has it,
+// this is what you want from cron (no piling up of waiting runs)
+function lock_acquire_or_wait($type, $string, $nowait) {
+	while (!lock_acquire($type, $string)) {
+		if ($nowait) {
+			echo("lock busy, another sync or update is running, stopping\n");
+			exit(0);
+		}
+		echo("lock busy, waiting...\n");
+		sleep(3);
+	}
+}
+
 function lock_release($type) {
 	db_single_field('SELECT RELEASE_LOCK(?)', lock_name($type));
 }
