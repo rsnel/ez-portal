@@ -228,8 +228,13 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 	white-space: nowrap;
 	transform: translateY(var(--tijdlabel-shift, calc(0.5ex - 0.8em)));
 }
+/* times right aligned with digits of equal width, so the colons are
+   straight above each other */
 #rooster.tijden .tijdlabel.tijd {
-	left: 2px;
+	left: 0px;
+	width: calc(var(--tijd) - 4px);
+	text-align: right;
+	font-variant-numeric: tabular-nums;
 }
 #rooster.tijden .tijdlabel.uur {
 	font-weight: bold;
@@ -291,8 +296,32 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 }
 /* in a block that is too small, the start of every field must be visible
    (e.g. 'Act' next to a long list of teachers) */
-#rooster.tijden .les tr {
-	vertical-align: top;
+/* the lines of a lesson: klas/vak, teacher, room; the font is chosen so
+   that 3 lines fit in a lesson of 40 minutes: 60px - 1px room - 2px border
+   = 57px = 3 lines of 19px; a line that does not fit ends with ...; the
+   expanded copy (js/uitklap.js) shows everything */
+#rooster.tijden .blok {
+	font-family: sans-serif;
+	font-size: 15px;
+}
+#rooster.tijden .les .regel {
+	line-height: 19px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	padding: 0px 2px;
+}
+/* comment (uitval, ...) and enrollment mark at the end of the first line */
+#rooster.tijden .les .rechts {
+	float: right;
+	margin-left: 4px;
+	/* small, but on the same line height, so the first line keeps 19px */
+	font-size: 11px;
+	line-height: 19px;
+}
+#rooster.tijden .les .rechts .comment {
+	float: none;
+	font-size: inherit;
 }
 /* info pages (browse.php) */
 table.info {

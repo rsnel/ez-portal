@@ -44,7 +44,8 @@ $render = substr($index, $a, $b - $a);
 
 $week_id = 10; $rooster_version = 1; $sisy_id = 2;
 $link_tail = '&amp;bw='.$bw.'&amp;wk=">'; $link_tail_tail = '';
-$entity_name = '153'; $entity_type = 'LOKAAL'; $entity_multiple = 0;
+// ENTITY=...: whose schedule (default room 153, then the room is left out)
+$entity_name = getenv('ENTITY') !== false ? getenv('ENTITY') : '153'; $entity_type = 'LOKAAL'; $entity_multiple = 0;
 $empty_egrp_id = 1;
 $thismonday = mktime(0, 0, 0, 12, 7, 2026);
 

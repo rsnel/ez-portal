@@ -395,13 +395,9 @@ function make_link($target, $text = NULL) {
 	return '<a href="?q='.urlencode($target).$link_tail.($text?$text:$target).'</a>';
 }
 
+// a comma separated list as it is shown on one line of a lesson
 function enccommabr($string) {
-	$array = explode(',', $string);
-	if (count($array) > 5) {
-		$array = array_slice($array, 0, 4);
-		$array[] = '&vellip;';
-	}
-        return implode('<br>', $array);
+	return implode(', ', explode(',', $string));
 }
 
 // is the subject $vak part of the name of one of the lesgroepen (comma
@@ -669,33 +665,36 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 			$comment = '';
 		} else continue; // do not show
 
-		$info = array();
-		add_lv($info, $les['f_groups'], $les['f_subjects']);
-		add($info, $les['f_teachers'], '', 'display_teacher');
-		add($info, $les['f_locations']);
+		// the lines of the lesson: klas/vak or lesgroep, teachers, rooms; what is
+		// left out (e.g. the teacher in the schedule of that teacher) makes the
+		// next lines come up
+		$line = array(array(), array(), array());
+		add_lv($line[0], $les['f_groups'], $les['f_subjects']);
+		add($line[1], $les['f_teachers'], '', 'display_teacher');
+		add($line[2], $les['f_locations']);
+		$lines = array();
+		foreach ($line as $items) if (count($items)) $lines[] = implode('/', $items);
 
 		$title = hhmm($les['f_t']).'-'.hhmm($les['f_t'] + $les['f_dur']);
 		if ($bw == 'w' && $les['f_change'] != '') $title .= ' '.$les['f_change'];
 
-		ob_start(); ?>
-<div class="les">
-<?php		if (count($info)) { ?>
-<table title="<?=$les['zid']?>">
-<tr><td><?=implode("</td>\n<td>/</td>\n<td>", $info)?></td></tr>
-</table>
-<?php		}
-		if ($bw != 'b' && $les['f_base_students_egrp_id'] !=
-				$les['f_week_students_egrp_id']) {
-			if ($les['f_base_match'] && $les['f_week_match'] && $les['f_base_students_egrp_id'] != $empty_egrp_id && $les['f_week_students_egrp_id'] != $empty_egrp_id) { ?>
-<span class="mark inschrijvinggewijzigd"></span>
-<?php			} else if (($les['f_base_match'] && !$les['f_week_match']) || $les['f_week_students_egrp_id'] == $empty_egrp_id)  { ?>
-<span class="mark uitgeschreven"></span>
-<?php			} else { ?>
-<span class="mark ingeschreven"></span>
-<?php			}
+		// the comment (uitval, ...) and the enrollment mark at the end of the first line
+		$right = '';
+		if ($bw != 'b' && $les['f_base_students_egrp_id'] != $les['f_week_students_egrp_id']) {
+			if ($les['f_base_match'] && $les['f_week_match'] && $les['f_base_students_egrp_id'] != $empty_egrp_id && $les['f_week_students_egrp_id'] != $empty_egrp_id)
+				$right .= '<span class="mark inschrijvinggewijzigd"></span>';
+			else if (($les['f_base_match'] && !$les['f_week_match']) || $les['f_week_students_egrp_id'] == $empty_egrp_id)
+				$right .= '<span class="mark uitgeschreven"></span>';
+			else $right .= '<span class="mark ingeschreven"></span>';
 		}
-		if ($comment) { ?>
-<div class="comment"><?=$comment?></div>
+		if ($comment) $right .= '<span class="comment">'.$comment.'</span>';
+		if (!count($lines)) $lines[] = '';
+		$lines[0] = ($right != '' ? '<span class="rechts">'.$right.'</span>' : '').$lines[0];
+
+		ob_start(); ?>
+<div class="les" data-zid="<?=$les['zid']?>">
+<?php		foreach ($lines as $l) { ?>
+<div class="regel"><?=$l?></div>
 <?php		} ?>
 <div class="clear"></div></div>
 <?php		$blocks[$les['f_d']][] = array(
@@ -789,6 +788,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 ?>
 <div id="rooster" class="tijden" style="--kolommen: <?=$ncols?>">
 <div class="kop as">
+<span style="left: calc(var(--tijd) / 2)">tijd</span>
 <?php	// the names of the columns (O/B): every name centered above its column,
 	// a '/' between two columns (above the labels that they share)
 	foreach ($axis_labels as $c => $label) { ?>

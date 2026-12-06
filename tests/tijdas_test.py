@@ -59,8 +59,14 @@ with sync_playwright() as p:
             return {text: l.textContent, x: (r.left + r.right)/2, y: ar.top + axis.clientTop + l.offsetTop}; });
         return {head, lines, labels};
     }''')
-    head = {h['text']: h['x'] for h in pos['head']}
-    check(''.join(h['text'] for h in pos['head']) == 'O/B', 'header O/B (%s)' % ''.join(h['text'] for h in pos['head']))
+    head = {h['text']: h['x'] for h in pos['head'] if h['text'] != 'tijd'}
+    check(''.join(h['text'] for h in pos['head']) == 'tijdO/B', 'header tijd O/B (%s)' % ' '.join(h['text'] for h in pos['head']))
+    # the times are right aligned: the colons are straight above each other
+    colons = pg.evaluate('''() => [...document.querySelectorAll('#rooster .tijdlabel.tijd')].map(l => {
+        const t = l.firstChild, i = t.textContent.indexOf(':');
+        const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1);
+        const b = r.getBoundingClientRect(); return (b.left + b.right)/2; })''')
+    check(max(colons) - min(colons) < 0.6, 'colons of the %d times above each other (spread %.2fpx)' % (len(colons), max(colons) - min(colons)))
     under = {'O': 0, 'B': 0, '/': 0}
     bad = []
     for l in pos['labels']:
