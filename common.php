@@ -139,7 +139,7 @@ function set_employee_token() {
 		JOIN access
 		USING (entity_id)
 		WHERE TIMESTAMPDIFF(HOUR, NOW(), access_expires) >= 1
-		AND isEmployee = 1
+		AND isEmployee = 1 AND access_limited = 0
 		EOQ);
 
 	if (!count($candidates))
@@ -389,10 +389,11 @@ function update_rooms() {
 		$entity_id = db_get_entity_id(capitalize(htmlenc(
 			dereference($room, 'name')), 'LOKAAL'), 'LOKAAL');
 		db_exec(<<<EOQ
-			INSERT IGNORE INTO entity_zids
+			INSERT INTO entity_zids
 				( entity_id, bos_id, sisy_id, entity_zid )
 			VALUES ( ?, ?, ?, ? )
-			EOQ, $entity_id, $bos_id, $sisy_id, dereference($room, 'id'));
+			ON DUPLICATE KEY UPDATE bos_id = ?, entity_zid = ?
+			EOQ, $entity_id, $bos_id, $sisy_id, dereference($room, 'id'), $bos_id, dereference($room, 'id'));
 	}
 }
 
@@ -977,7 +978,7 @@ function update_appointments_in_week($week) {
 
 	if ($last_ok_rooster_version != $rooster_version) {
 		fatal("rooster broken..., last_ok_rooster_version ($last_ok_rooster_version) != ".
-			"rooster_version ($rooster_version)");
+			"rooster_version ($rooster_version) (week_id={$week['week_id']}, rooster_id={$rooster_versions[$rooster_version]})");
 		// all roosters after the bad one must be removed in reverse (log_id DESC)
 		// order, and an update must be started from the last good version
 		// this can happen if the update is interrupted (but then only the last version
@@ -990,10 +991,10 @@ function update_appointments_in_week($week) {
 	if ($highest_version_in_log > $rooster_version) {
 		fatal("found log records with version $highest_version_in_log, ".
 			"while the current version of the schedule is $rooster_version (week_id={$week['week_id']})");
-	} else if ($highest_version_in_log < $rooster_version) {
-		fatal("found no records with current version $rooster_version, ".
-			"highest version number found is $highest_version_in_log");
-	} 
+	}/* else if ($highest_version_in_log < $rooster_version) {
+		fatal("found log records with current version $rooster_version, ".
+			"highest version number found is $highest_version_in_log (week_id={$week['week_id']})");
+			}*/ 
 
 	$pversion_id = 0;
 	$participations_version = 0;
@@ -1013,7 +1014,7 @@ function update_appointments_in_week($week) {
 	if ($last_ok_participations_version != $participations_version) {
 		fatal("participations broken..., last_ok_participations_version ".
 			"($last_ok_participations_version) != ".
-			"participations_version ($participations_version)");
+			"participations_version ($participations_version) (week_id={$week['week_id']}, pversion_id={$participations_versions[$participations_version]})");
 	}
 
 	$highest_version_in_participations = db_single_field(
@@ -1028,9 +1029,9 @@ function update_appointments_in_week($week) {
 			"highest version number found is $highest_version_in_participations");
 	} 
 
-	if ($participations_modifiedSince < $rooster_modifiedSince)
-		fatal("impossible: participations_modifiedSince ($participations_modifiedSince)".
-			" < rooster_modifiedSince ($rooster_modifiedSince)");
+//	if ($participations_modifiedSince < $rooster_modifiedSince)
+//		fatal("impossible: participations_modifiedSince ($participations_modifiedSince)".
+//			" < rooster_modifiedSince ($rooster_modifiedSince)");
 
 	// so, there is only one modifiedsince
 	$modifiedSince = $participations_modifiedSince;

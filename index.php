@@ -362,8 +362,6 @@ default:
 	fatal('onmogelijk type');
 }
 
-//db_dump_result($data);
-
 $data = db_build_assoc_rekey($data);
 
 cont:
@@ -483,18 +481,19 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 </form>
 </div>
 <div style="clear: both">
+<?php //if (isset($_GET['debug'])) db_dump_result($data); ?>
 </div>
 <?php if ($entity_type === '') { ?>
-<p>Selecteer hieronder een klas, docent, lokaal, vak of categorie:
+<p>Selecteer hieronder een klas, docent, lokaal, vak of afdeling:
 <p>Klassen:
 <?php foreach ($res_klas as $entity_name) { echo(' '.make_link($entity_name)); }; ?>
 <p>Docenten:
 <?php foreach ($res_doc as $entity_name) { echo(' '.make_link($entity_name)); }; ?>
 <p>Lokalen:
 <?php foreach ($res_lok as $entity_name) { echo(' '.make_link($entity_name)); }; ?>
-<p>Vakken:
-<?php foreach ($res_vak as $entity_name) { echo(' '.make_link($entity_name, substr($entity_name, 1))); }; ?>
-<p>Categorie&euml;n:
+<!--<p>Vakken:
+<?php foreach ($res_vak as $entity_name) { echo(' '.make_link($entity_name, substr($entity_name, 1))); }; ?>-->
+<p>Afdelingen:
 <?php foreach ($res_cat as $entity_name) { echo(' '.make_link($entity_name)); }; ?><p>
 <?php
 } else {
@@ -644,7 +643,7 @@ basisgroepen uit week <?=$estgrps_pversion_info['week']?>/v<?=$estgrps_pversion_
 deelnames v<?=$participations_version?>/<?=$pversion_info['last_modified']?>,
 laatste synchronisatie <?=$weeks[$week_id]['last_sync']?>.
 <a href="forget_access_token.php">[cookie van <?=$access_info['entity_name']?> verwijderen]</a>,
-<?php $hash = md5(config('PERMALINK_SECRET').$access_info['access_token']); ?> persoonlijk link:
+<?php $hash = md5(config('PERMALINK_SECRET').$access_info['access_token']); ?> persoonlijke link:
 <a href="permalink.php?access_id=<?=$access_info['access_id']?>&amp;hash=<?=$hash?>">ez-portal.nl/ovc</a>
 </span>
 <?php html_end(); ?>
