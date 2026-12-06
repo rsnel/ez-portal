@@ -17,6 +17,7 @@ function html_start($title = '', $script = '') {
 <meta name="msapplication-TileColor" content="#da532c">
 <meta name="theme-color" content="#ffffff">
 <script src="js/jquery-3.4.1.min.js"></script>
+<script src="js/uitklap.js"></script>
 <?php if ($script) { ?>
 <script>
 //<![CDATA[

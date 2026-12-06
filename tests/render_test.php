@@ -86,7 +86,9 @@ les(4, 0, '', 'pien', array('f_subjects' => 'Act', 'f_t' => sec('15:10'), 'f_dur
 // sort like master_query
 uasort($data, function ($a, $b) { return [$a['f_d'], $a['f_t'], $a['f_dur']] <=> [$b['f_d'], $b['f_t'], $b['f_dur']]; });
 ?>
-<!DOCTYPE html><html><head><meta charset="UTF-8"><link rel="stylesheet" href="<?=$repo?>/css/style.css"></head>
+<!DOCTYPE html><html><head><meta charset="UTF-8"><link rel="stylesheet" href="<?=$repo?>/css/style.css">
+<script src="<?=$repo?>/js/jquery-3.4.1.min.js"></script>
+<script src="<?=$repo?>/js/uitklap.js"></script></head>
 <body><div class="container"><p><?=$bw == 'b' ? 'Basisrooster' : 'Weekrooster'?> van lokaal 153
 <?php eval('?>'.$render); ?>
 </div></body></html>

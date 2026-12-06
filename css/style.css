@@ -229,14 +229,19 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 :where(.blok) {
 	background-color: white;
 }
-/* show the whole lesson when it does not fit */
-#rooster.tijden .blok:hover {
+/* the copy of a lesson that does not fit, see js/uitklap.js */
+#rooster.tijden {
+	position: relative;
+}
+#rooster.tijden .blok.uitgeklapt {
 	overflow: visible;
-	height: auto !important;
-	/* grow to fit the content, but never shrink below the normal height (--h) */
-	min-height: var(--h);
 	z-index: 10;
-	box-shadow: 2px 2px 4px #888888;
+	box-shadow: 2px 2px 6px #888888;
+}
+@media print {
+	#rooster.tijden .blok.uitgeklapt {
+		display: none;
+	}
 }
 #rooster.tijden .blok .les {
 	border: 0px;
