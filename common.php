@@ -25,7 +25,9 @@ $config_defaults = array(
 	'NAMES_BUG' => 'none',
 	'TIMEZONE' => 'Europe/Amsterdam',
 	'CAPITALIZE' => 'none',
-	'RESPECT_HOLIDAYS' => 'true'
+	'RESPECT_HOLIDAYS' => 'true',
+	'ROOMS_SECONDARY_BRANCHES' => 'true',
+	'APPOINTMENT_EXTRA_FIELDS' => 'changeDescription,timeChanged,locationChanged,teacherChanged,groupChanged,locations'
 );
 
 class FatalError extends Exception {}
@@ -213,18 +215,22 @@ function db_get_entity_id($entity_name, $entity_type) {
                 'entity_name', $entity_name, 'entity_type', $entity_type);
 }
 
-function update_user($userinfo) {
+// $sisy_zid: the schoolInSchoolYear that was used to find this user,
+// the field schoolInSchoolYears is 'unsupported' in the new API
+function update_user($userinfo, $sisy_zid = NULL) {
 	$entity_name = htmlenc(capitalize(dereference($userinfo, 'code'), 'PERSOON'));
 
 	$entity_id = db_get_entity_id($entity_name, 'PERSOON');
 
-	foreach (dereference($userinfo, 'schoolInSchoolYears') as $sisy_zid) {
+	$sisy_zids = field($userinfo, 'schoolInSchoolYears', array());
+	if ($sisy_zid && !in_array($sisy_zid, $sisy_zids)) $sisy_zids[] = $sisy_zid;
+	foreach ($sisy_zids as $sisy_zid) {
 		$sisy_id = db_get_id('sisy_id', 'sisys', 'sisy_zid', $sisy_zid);
 		db_exec('INSERT IGNORE INTO entity_zids ( entity_id, sisy_id ) VALUES ( ?, ? )',
 			$entity_id, $sisy_id);
 	}
 
-	if (dereference($userinfo, 'archived'))
+	if (field($userinfo, 'archived'))
 		db_exec('UPDATE entities SET entity_visible = 0 WHERE entity_id = ?', $entity_id);
 
 	$user_id = db_get_id('user_id', 'users', 'entity_id', $entity_id);
@@ -246,22 +252,24 @@ function update_user($userinfo) {
 		dereference($userinfo, 'isStudent'),
 		dereference($userinfo, 'isEmployee'),
 		dereference($userinfo, 'isFamilyMember'),
-		dereference($userinfo, 'isSchoolScheduler'),
-		dereference($userinfo, 'isSchoolLeader'),
-		dereference($userinfo, 'isStudentAdministrator'),
-		dereference($userinfo, 'isTeamLeader'),
-		dereference($userinfo, 'isSectionLeader'),
-		dereference($userinfo, 'isMentor'),
-		dereference($userinfo, 'isParentTeacherNightScheduler'),
-		dereference($userinfo, 'isDean'));
+		(int)field($userinfo, 'isSchoolScheduler', 0),
+		(int)field($userinfo, 'isSchoolLeader', 0),
+		(int)field($userinfo, 'isStudentAdministrator', 0),
+		(int)field($userinfo, 'isTeamLeader', 0),
+		(int)field($userinfo, 'isSectionLeader', 0),
+		(int)field($userinfo, 'isMentor', 0),
+		(int)field($userinfo, 'isParentTeacherNightScheduler', 0),
+		(int)field($userinfo, 'isDean', 0));
 }
 
 function update_users() {
 	$sisy_zids = get_valid_sisy_zids();
-	$userinfos = zportal_GET_data('users', 'schoolInSchoolYear', $sisy_zids);
-
-	foreach ($userinfos as $userinfo) {
-	        update_user($userinfo);
+	// one request per schoolInSchoolYear, so that we know which users
+	// belong to it without the (unsupported) field schoolInSchoolYears
+	foreach (explode(',', (string)$sisy_zids) as $sisy_zid) {
+		if (!$sisy_zid) continue;
+		$userinfos = zportal_GET_data('users', 'schoolInSchoolYear', $sisy_zid);
+		foreach ($userinfos as $userinfo) update_user($userinfo, (int)$sisy_zid);
 	}
 }
 
@@ -292,8 +300,8 @@ function update_sisy($sisyinfo) {
 UPDATE sisys SET sisy_year = ?, sisy_school = ?, sisy_project = ?, sisy_archived = ? WHERE sisy_id = $sisy_id
 EOQ
 		, dereference($sisyinfo, 'year'),
-		htmlenc(dereference($sisyinfo, 'schoolName')),
-		htmlenc(dereference($sisyinfo, 'projectName')),
+		htmlenc((string)field($sisyinfo, 'schoolName', '')),
+		htmlenc((string)field($sisyinfo, 'projectName', field($sisyinfo, 'name', ''))),
 		dereference($sisyinfo, 'archived'));
 	
 }
@@ -358,12 +366,12 @@ function update_holidays() {
 
 function update_categories() {
 	$categories = zportal_GET_data('departmentsofbranches', 'fields',
-		'id,code,branchOfSchool,schoolInSchoolYearId');
+		'id,code,branchOfSchool,schoolInSchoolYear');
 	foreach ($categories as $categorie) {
 		$entity_id = db_get_entity_id(capitalize(
 			htmlenc(dereference($categorie, 'code')), 'CATEGORIE'), 'CATEGORIE');
 		$sisy_id = db_get_id('sisy_id', 'sisys', 'sisy_zid',
-			dereference($categorie, 'schoolInSchoolYearId'));
+			dereference($categorie, 'schoolInSchoolYear'));
 		$bos_id = db_get_id('bos_id', 'boss', 'bos_zid',
 			dereference($categorie, 'branchOfSchool'));
 		if ($sisy_id != db_single_field('SELECT sisy_id FROM boss WHERE bos_id = ?', $bos_id))
@@ -418,10 +426,11 @@ function recapitalize_lesgroepen() {
 
 function update_rooms() {
 	$rooms = zportal_GET_data('locationofbranches', 'fields',
-		'id,name,branchOfSchool,secondaryBranches');
+		'id,name,branchOfSchool'.(config('ROOMS_SECONDARY_BRANCHES') == 'true' ?
+			',secondaryBranches' : ''));
 
 	foreach ($rooms as $room) {
-		if (count(dereference($room, 'secondaryBranches'))) {
+		if (count(field($room, 'secondaryBranches', array()))) {
 			if (count(dereference($room, 'secondaryBranches')) == 1 &&
 				dereference($room, 'secondaryBranches')[0] ==
 					dereference($room, 'branchOfSchool')) {
@@ -649,6 +658,29 @@ function lock_renew($type, $string) {
 		fatal("lock $type is not ours ($string)");
 }
 
+// which versions are shown in the basisrooster: per appointment instance
+// exactly one version, the one that was there before the week changes:
+// - extra appointments (new) are never in the basisrooster
+// - if there are replaced (invalid) versions, the oldest of those (lowest
+//   appointment id in Zermelo), the newer versions are the changes
+// - otherwise the oldest normal or cancelled version (a lesson that is
+//   cancelled 'in place' is in the basisrooster as a normal lesson)
+// returns an array of log_ids (f_id) as keys
+function basis_versions($data) {
+	$best = array();
+	foreach ($data as $id => $les) {
+		if ($les['f_new'] || $les['f_s'] == 'new') continue;
+		$rank = ($les['f_s'] == 'invalid') ? 0 : 1;
+		$key = array($rank, (int)$les['f_azid']);
+		$zid = $les['zid'];
+		if (!isset($best[$zid]) || $key < $best[$zid]['key'])
+			$best[$zid] = array('key' => $key, 'id' => $id);
+	}
+	$out = array();
+	foreach ($best as $b) $out[$b['id']] = 1;
+	return $out;
+}
+
 function show_cancelled($les, $bw) {
 	if ($bw == 'b') return false;
 	else if ($bw == 'w') return $les['f_s'] == 'cancelled';
@@ -670,11 +702,10 @@ function show_replacement($les, $bw) {
 		$les['s_id'] && $les['f_aid'] != $les['s_aid'];
 }
 
-function show_normal($les, $bw) {
+// in the basisrooster, $basis is the result of basis_versions()
+function show_normal($les, $bw, $basis = array()) {
 	if ($bw == 'w') return true;
-	else if ($bw == 'b') return ($les['f_s'] != 'new') &&
-		( ( $les['f_s'] == 'cancelled' || $les['f_s'] == 'invalid' ) ||
-			( $les['f_s'] == 'normal'  && !$les['s_id'] ) );
+	else if ($bw == 'b') return isset($basis[$les['f_id']]);
 }
 
 function master_query($entity_ids, $kind, $rooster_version,
@@ -722,13 +753,17 @@ function master_query($entity_ids, $kind, $rooster_version,
 	}
 	return db_query(<<<EOQ
 		SELECT f_l.log_id f_id, f_a.appointment_id f_aid,
-			f_l.appointment_instance_zid zid, f_a.appointment_day f_d,
-			f_a.appointment_timeSlot f_u, f_l.appointment_state f_s,
+			f_l.appointment_instance_zid zid, f_l.appointment_zid f_azid,
+			f_a.appointment_day f_d, f_a.appointment_timeSlot f_u,
+			TIME_TO_SEC(f_a.appointment_time) f_t, f_a.appointment_duration f_dur,
+			f_l.appointment_state f_s, f_l.appointment_new f_new,
+			f_l.appointment_changed f_changed, f_change.text f_change,
 			f_a.groups f_groups, f_a.subjects f_subjects,
 			f_a.teachers f_teachers, f_a.locations f_locations$select_estgrps,
 			valid_participations.students_egrp_id f_week_students_egrp_id$match,
 			pairs.paired_log_id s_id, s_a.appointment_id s_aid, s_a.appointment_day s_d,
-			s_a.appointment_timeSlot s_u, s_a.groups s_groups, s_a.subjects s_subjects,
+			s_a.appointment_timeSlot s_u, TIME_TO_SEC(s_a.appointment_time) s_t,
+			s_a.groups s_groups, s_a.subjects s_subjects,
 			s_a.teachers s_teachers, s_a.locations s_locations
 		FROM log AS f_l
 		JOIN appointments AS f_a USING (appointment_id)
@@ -746,11 +781,11 @@ function master_query($entity_ids, $kind, $rooster_version,
 			AND week_id = $week_id
 		) AS pairs USING (log_id)
 		LEFT JOIN appointments AS s_a ON s_a.appointment_id = pairs.appointment_id
+		LEFT JOIN texts AS f_change ON f_change.text_id = f_l.change_text_id
 		WHERE f_l.week_id = $week_id AND f_l.rooster_version_created <= $rooster_version$where
-		AND f_a.appointment_timeSlot > 0
 		AND f_l.rooster_version_deleted > $rooster_version
 		GROUP BY f_l.log_id
-		ORDER BY f_u, f_d,
+		ORDER BY f_d, f_t, f_dur,
 		CASE f_s WHEN 'cancelled' THEN 0
 			WHEN 'invalid' THEN 1 WHEN 'normal' THEN 2 WHEN 'new' THEN 3 END
 		EOQ);
@@ -963,6 +998,10 @@ function update_appointments_in_week($week) {
 		'end', 'branchOfSchool', 'type', 'subjects', 'teachers', 'groupsInDepartments',
 		'locationsOfBranch', 'cancelled', 'valid', 'new', 'hidden', 'created', 'students',
 		'lastModified', 'appointmentLastModified', 'schedulerRemark');
+	// fields that describe the change, they are documented as supported, but
+	// if the portal refuses one of them, it can be removed in the config table
+	foreach (explode(',', config('APPOINTMENT_EXTRA_FIELDS')) as $extra)
+		if (trim($extra) != '') $fields[] = trim($extra);
 
 	$start = $week['monday_unix_timestamp'];
 	$end = $start + 7*24*60*60;
@@ -1272,7 +1311,7 @@ function merge_appointments_in_week($json, &$rooster_version, $week_id,
 
 function get_appointment_id($a) {
 	$groupsInDepartments = dereference($a, 'groupsInDepartments');
-	$locationsOfBranch = dereference($a, 'locationsOfBranch');
+	$locationsOfBranch = field($a, 'locationsOfBranch');
 
 	$groups = count($groupsInDepartments)?implode(',',
 		functionalsort(array_map('search_group_on_zid', $groupsInDepartments))):'';
@@ -1280,8 +1319,11 @@ function get_appointment_id($a) {
 	$subjects = implode(',',array_map('capitalize_subject',
 		functionalsort(dereference($a, 'subjects'))));
 
-	$locations = count($locationsOfBranch)?implode(',',
+	// locationsOfBranch is 'unsupported' in the new API, locations (names) is not
+	if ($locationsOfBranch !== NULL) $locations = count($locationsOfBranch)?implode(',',
 		functionalsort(array_map('search_location_on_zid', $locationsOfBranch))):'';
+	else $locations = implode(',', functionalsort(array_map(function ($name) {
+			return capitalize(htmlenc($name), 'LOKAAL'); }, field($a, 'locations', array()))));
 
 	$teachers = implode(',',array_map('capitalize_teacher',
 		functionalsort(dereference($a, 'teachers'))));
@@ -1323,26 +1365,47 @@ function get_appointment_id($a) {
 		"schedulerRemark_text_id = $schedulerRemark_text_id", NULL);
 }
 
-function appointment_equal($old_appointment, $appointment_id, $appointment_instance_zid, $appointment_state, $appointment_created, $appointment_lastModified) {
-	if ($appointment_created != $old_appointment['appointment_created']) {
-		echo("appointment created has chagned? (should not happen), one must think\n");
-		return 0;
-	} else if ($appointment_id != $old_appointment['appointment_id']) {
-		echo("WARNING:contents of appointment {$old_appointment['appointment_zid']} ".
-			"has changed\n");
-		return 0;
-	} else if ($appointment_instance_zid != $old_appointment['appointment_instance_zid']) {
-		echo("WARNING: instance_zid of appointment {$old_appointment['appointment_zid']} ".
-			"has changed!?!?");
-		return 0;
-	} else if ($appointment_state != $old_appointment['appointment_state']) {
-		echo("appointment state has changed from {$old_appointment['appointment_state']} ".
-			"to $appointment_state\n");
-		return 0;
-	} else if ($appointment_lastModified != $old_appointment['appointment_lastModified']) {
-		echo("appointment lastModified has changed? (but nothing else?!?!)");
-		return 0;
-	} else return 1; // nothing has changed
+// compare the stored version of an appointment with the new one, both
+// are arrays with the keys of $props (see merge_appointment_in_week())
+function appointment_equal($old, $new) {
+	foreach ($new as $key => $value) {
+		if ((string)$old[$key] !== (string)$value) {
+			echo("appointment {$old['appointment_zid']}: $key changed from ".
+				"'{$old[$key]}' to '$value'\n");
+			return 0;
+		}
+	}
+	return 1; // nothing has changed
+}
+
+// get a field of an appointment that may not be available (some fields
+// are 'unsupported' in the new API, or not requested), with a default
+function field($a, $key, $default = NULL) {
+	return array_key_exists($key, $a) ? $a[$key] : $default;
+}
+
+// is this appointment version an extra appointment (not in the basisrooster)?
+// the API docs say 'new' should not be used anymore, so if it is not in the
+// response, we fall back to the change information: an appointment version
+// that has a change description, but where nothing changed compared to an
+// original (time, location, teacher, group) is an extra appointment
+// (see check_new.php to compare this with 'new' on real data)
+function appointment_is_new($a) {
+	if (array_key_exists('new', $a)) return $a['new'] ? 1 : 0;
+	if (!field($a, 'valid', true) || field($a, 'cancelled', false)) return 0;
+	if (field($a, 'changeDescription', '') == '') return 0;
+	if (field($a, 'timeChanged') || field($a, 'locationChanged') ||
+		field($a, 'teacherChanged') || field($a, 'groupChanged')) return 0;
+	return 1;
+}
+
+// the change flags of an appointment version as a comma separated list
+// (stored in a SET column)
+function appointment_changed($a) {
+	$changed = array();
+	foreach (array('time', 'location', 'teacher', 'group') as $what)
+		if (field($a, $what.'Changed')) $changed[] = $what;
+	return implode(',', $changed);
 }
 
 function open_new_schedule_version_if_needed($week_id, &$rooster_id, &$rooster_version) {
@@ -1391,7 +1454,8 @@ function merge_appointment_in_week($a, &$rooster_version, $week_id, &$rooster_id
 	// let's see if we already have this appointment
 	$old_appointment = db_single_row(<<<EOQ
 		SELECT log_id, rooster_version_created, appointment_id, appointment_instance_zid,
-			appointment_zid, appointment_state,
+			appointment_zid, appointment_state, appointment_new,
+			appointment_changed, change_text_id,
 			UNIX_TIMESTAMP(appointment_created) appointment_created,
 			UNIX_TIMESTAMP(appointment_lastModified) appointment_lastModified
 		FROM log
@@ -1404,19 +1468,29 @@ function merge_appointment_in_week($a, &$rooster_version, $week_id, &$rooster_id
 		$appointment_id = get_appointment_id($a);
 		$created = dereference($a, 'created');
 		$valid = dereference($a, 'valid');
-                $new = dereference($a, 'new');
 		$cancelled = dereference($a, 'cancelled');
-		if ($valid && $new && !$cancelled) $state = 'new';
-		else if ($valid && !$new && $cancelled) $state = 'cancelled';
-		else if ($valid && !$new && !$cancelled) $state = 'normal';
-		else if (!$valid && !$new && !$cancelled) $state = 'invalid';
-		else fatal("impossible combination of valid, new and cancelled for non ".
-			"hidden appointment");
+		$new = appointment_is_new($a);
+
+		// the state says how the version must be shown, 'new' is also stored
+		// separately, because an extra appointment can be cancelled or replaced
+		if (!$valid) $state = 'invalid';
+		else if ($cancelled) $state = 'cancelled';
+		else if ($new) $state = 'new';
+		else $state = 'normal';
+
+		$props = array(
+			'appointment_created' => $created,
+			'appointment_id' => $appointment_id,
+			'appointment_instance_zid' => $instance_zid,
+			'appointment_state' => $state,
+			'appointment_new' => $new,
+			'appointment_changed' => appointment_changed($a),
+			'change_text_id' => db_get_text_id(field($a, 'changeDescription', '')),
+			'appointment_lastModified' => $appointment_lastModified);
 
 		// if the old appointment exists and is unchanged, do nothing
 		$prev_log_id = false;
-		if ($old_appointment && !appointment_equal($old_appointment, $appointment_id,
-				$instance_zid, $state, $created, $appointment_lastModified)) {
+		if ($old_appointment && !appointment_equal($old_appointment, $props)) {
 			$prev_log_id = $old_appointment['log_id'];
 		} else if (!$old_appointment) {
 			$prev_log_id = NULL;
@@ -1434,10 +1508,12 @@ function merge_appointment_in_week($a, &$rooster_version, $week_id, &$rooster_id
 			db_exec(<<<EOQ
 				INSERT INTO log ( week_id, rooster_version_created, appointment_id,
 					appointment_zid, appointment_instance_zid, appointment_state,
+					appointment_new, appointment_changed, change_text_id,
 					appointment_created, appointment_lastModified )
-				VALUES ( ?, ?, ?, ?, ?, ?, FROM_UNIXTIME(?), FROM_UNIXTIME(?) )
+				VALUES ( ?, ?, ?, ?, ?, ?, ?, ?, ?, FROM_UNIXTIME(?), FROM_UNIXTIME(?) )
 				EOQ, $week_id, $rooster_version, $appointment_id, $zid,
-				$instance_zid, $state, $created, $appointment_lastModified);
+				$instance_zid, $state, $new, $props['appointment_changed'],
+				$props['change_text_id'], $created, $appointment_lastModified);
 		}
 		//else {
 		//	echo("no change in appointment, do nothing, maybe some participations later\n");
@@ -1529,7 +1605,7 @@ function merge_appointment_in_week($a, &$rooster_version, $week_id, &$rooster_id
 function get_rooster_type($week_id, $rooster_version) {
 	//echo("week_id=$week_id, rooster_version=$rooster_version\n");
 	$bool = db_single_field(<<<EOQ
-		SELECT BIT_OR(appointment_state != 'normal')
+		SELECT BIT_OR(appointment_state != 'normal' OR appointment_new)
 		FROM log
 		WHERE week_id = ? AND rooster_version_created <= ? AND rooster_version_deleted > ?
 		EOQ, $week_id, $rooster_version, $rooster_version);

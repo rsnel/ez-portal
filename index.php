@@ -421,12 +421,54 @@ function add_lv(&$info, $lesgroepen, $vak) {
         }
 }
 
+// pixels per minute in the schedule
+define('PX_PER_MINUTE', 1.2);
+
+function px($seconds) {
+	return (int)round($seconds/60*PX_PER_MINUTE);
+}
+
+function hhmm($seconds) {
+	return sprintf('%d:%02d', intdiv((int)$seconds, 3600), intdiv((int)$seconds%3600, 60));
+}
+
+// give every block in a day a lane (column), blocks that overlap in time
+// are placed next to each other; all blocks in a group of overlapping
+// blocks get the same width
+function layout_lanes(&$list) {
+	usort($list, function ($a, $b) {
+		return $a['start'] <=> $b['start'] ?: $b['end'] <=> $a['end'];
+	});
+	$cluster = array();	// indices of blocks in the current group
+	$lane_end = array();	// end time of the last block in every lane
+	$cluster_end = -1;
+	$finish = function () use (&$list, &$cluster, &$lane_end) {
+		foreach ($cluster as $i) $list[$i]['lanes'] = count($lane_end);
+		$cluster = array();
+		$lane_end = array();
+	};
+	foreach ($list as $i => $blk) {
+		if ($blk['start'] >= $cluster_end) $finish();
+		$lane = 0;
+		while (isset($lane_end[$lane]) && $lane_end[$lane] > $blk['start']) $lane++;
+		$lane_end[$lane] = $blk['end'];
+		$list[$i]['lane'] = $lane;
+		$cluster[] = $i;
+		$cluster_end = max($cluster_end, $blk['end']);
+	}
+	$finish();
+}
+
 function print_diff($row) {
 	$output = array();
-        if ($row['f_d'] != $row['s_d'] || $row['f_u'] != $row['s_u']) {
-		//if ($row['f_d'] != $row['s_d'] /*&& $_GET['dy'] != '*'*/) $output[] = make_link($_GET['q'], print_dag($row['s_d']), $row['DAG2]).$row[UUR2];
-                /*else*/ $output[] = isodayname($row['s_d']).$row['s_u'];
-        }
+	if ($row['f_d'] != $row['s_d'] || $row['f_u'] != $row['s_u'] || $row['f_t'] != $row['s_t']) {
+		$when = isodayname($row['s_d']);
+		// the lesson period if that says enough, otherwise the time
+		if ($row['s_u'] > 0 && ($row['s_u'] != $row['f_u'] || $row['s_t'] == $row['f_t']))
+			$when .= $row['s_u'];
+		else $when .= ' '.hhmm($row['s_t']);
+		$output[] = $when;
+	}
         if ($row['f_groups'] != $row['s_groups'] && $row['s_groups'] != '') $output[] = make_link($row['s_groups']); //, NULL, $row['s_d']);
         if ($row['f_subjects'] != $row['s_subjects'] && $row['s_subjects'] != '') {
                 if ($row['s_subjects'] != '' && !vakmatch($row['s_subjects'], $row['s_groups'])) $output[] = htmlenc($row['s_subjects']);
@@ -527,113 +569,153 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 <?php	}
 
 ?>
-<p><table id="rooster"><tr><th></th>
-<th>ma <?php echo date("j-n", $thismonday)          ?></th>
-<th>di <?php echo date("j-n", $thismonday +  86400) ?></th>
-<th>wo <?php echo date("j-n", $thismonday + 172800) ?></th>
-<th>do <?php echo date("j-n", $thismonday + 259200) ?></th>
-<th>vr <?php echo date("j-n", $thismonday + 345600) ?></th>
-</tr>
-<?php 
-	// be sure to get the first element of $data
-	reset($data);
-	$les = current($data);
-	for ($i = 1; $i <= config('MAX_LESUUR'); $i++) { ?>
-<tr class="spacer"><td><?=$i?></td>
-<?php 		for ($j = 1; $j <= 5; $j++) { ?>
-<td><?php		while ($les && $les['f_d'] == $j && $les['f_u'] == $i) {
-				if ($bw == 'b' && !$les['f_base_match']) {
-					// do not show
-					$les = next($data);
-					continue;
-				}
-				/* here we decide if and how the lesson is displayed */
-				if (show_cancelled($les, $bw)) {
-					// deze les is uitgevallen
-					$extra = ' uitval';
-					$comment = '(uitval)';
-				} else if (show_new($les, $bw)) {
-					// deze les is extra
-					$extra = ' extra';
-					$comment = '(extra)';
-				} else if (show_replaced($les, $bw) && !$les['s_id']) {
-					// vervangen door een les die niet in deze week
-					// staat (of die verborgen is)
-					$extra = ' verplaatstnaar';
-					$comment = '(verplaatst)';
-				} else if (show_replaced($les, $bw)) {
-					// als:
-					// - de vervangende les zichtbaar is
-					// - op hetzelfde uur staat als de vervangende les
-					// (als deze les hetzelfde is als de vervangede les
-					// dan is automatisch aan deze twee voorwaarden voldaan)
-					// ---> toon deze invalid les dan niet
-					if (isset($data[$les['s_id']]) &&
-							$les['f_d'] == $les['s_d'] &&
-							$les['f_u'] == $les['s_u']) {
-						$les = next($data);
-						continue;
-					}
-					// in andere gevallen: toon de les als verplaatstnaar
-					$extra = ' verplaatstnaar';
-					$comment = '(naar '.print_diff($les).')';
-				} else if (show_replacement($les, $bw)) {
-					// deze les is het de nieuwe les die bij een verplaatste
-					// les hoort, als:
-					// - als de oorspronkelijke les ook zichtbaar is
-					//   (als in: in dit rooster hoort, hij is al wel verborgen)
-					// - op hetzelfde uur staat als de oorspronkelijke les
-					// ----> toon deze les dan in geel
-					if (isset($data[$les['s_id']]) &&
-							$les['f_d'] == $les['s_d'] &&
-							$les['f_u'] == $les['s_u']) {
-						$extra = ' gewijzigd';
-						$comment = '(was '.print_diff($les).')';
-					} else {
-						$extra = ' verplaatstvan';
-						$comment = '(van '.print_diff($les).')';
-					}
-				} else if (show_normal($les, $bw)) {
-					// als de les nu nog niet aan de orde is geweest,
-					// dan is het een normal les!
-					$extra = '';
-					$comment = '';
-				} else {
-					// do not show
-					$les = next($data);
-					continue;
-				}
-				$info = array();
-				add_lv($info, $les['f_groups'], $les['f_subjects']);
-				add($info, $les['f_teachers']);
-				add($info, $les['f_locations']); ?>
-<div class="les<?=$extra?>">
-<?php				if (count($info)) { ?>
+<?php
+	// decide for every version if and how it is shown, the result is
+	// a list of blocks per day, that are placed on their real times
+	foreach ($data as $id => &$row) $row['f_id'] = $id;
+	unset($row);
+	$basis = ($bw == 'b') ? basis_versions($data) : array();
+	$blocks = array(1 => array(), 2 => array(), 3 => array(), 4 => array(), 5 => array());
+	$slot_starts = array(); // timeSlot => array(start => count)
+
+	foreach ($data as $id => $les) {
+		if ($les['f_d'] < 1 || $les['f_d'] > 5) continue;
+		if ($les['f_u'] > 0) {
+			if (!isset($slot_starts[$les['f_u']][$les['f_t']]))
+				$slot_starts[$les['f_u']][$les['f_t']] = 0;
+			$slot_starts[$les['f_u']][$les['f_t']]++;
+		}
+		if ($bw == 'b' && !$les['f_base_match']) continue;
+
+		$same_time = $les['s_id'] && $les['f_d'] == $les['s_d'] && $les['f_t'] == $les['s_t'];
+
+		/* here we decide if and how the lesson is displayed */
+		if (show_cancelled($les, $bw)) {
+			// deze les is uitgevallen
+			$extra = ' uitval';
+			$comment = '(uitval)';
+		} else if (show_new($les, $bw)) {
+			// deze les is extra
+			$extra = ' extra';
+			$comment = '(extra)';
+		} else if (show_replaced($les, $bw) && !$les['s_id']) {
+			// vervangen door een les die niet in deze week
+			// staat (of die verborgen is)
+			$extra = ' verplaatstnaar';
+			$comment = '(verplaatst)';
+		} else if (show_replaced($les, $bw)) {
+			// als de vervangende les zichtbaar is en op dezelfde tijd
+			// staat, dan tonen we deze (ongeldige) les niet
+			if (isset($data[$les['s_id']]) && $same_time) continue;
+			// in andere gevallen: toon de les als verplaatstnaar
+			$extra = ' verplaatstnaar';
+			$comment = '(naar '.print_diff($les).')';
+		} else if (show_replacement($les, $bw)) {
+			// de nieuwe les die bij een gewijzigde les hoort: in geel als
+			// de oorspronkelijke les in dit rooster hoort en op dezelfde tijd stond
+			if (isset($data[$les['s_id']]) && $same_time) {
+				$extra = ' gewijzigd';
+				$comment = '(was '.print_diff($les).')';
+			} else {
+				$extra = ' verplaatstvan';
+				$comment = '(van '.print_diff($les).')';
+			}
+		} else if (show_normal($les, $bw, $basis)) {
+			$extra = '';
+			$comment = '';
+		} else continue; // do not show
+
+		$info = array();
+		add_lv($info, $les['f_groups'], $les['f_subjects']);
+		add($info, $les['f_teachers']);
+		add($info, $les['f_locations']);
+
+		$title = hhmm($les['f_t']).'-'.hhmm($les['f_t'] + $les['f_dur']);
+		if ($bw == 'w' && $les['f_change'] != '') $title .= ' '.$les['f_change'];
+
+		ob_start(); ?>
+<div class="les">
+<?php		if (count($info)) { ?>
 <table title="<?=$les['zid']?>">
 <tr><td><?=implode("</td>\n<td>/</td>\n<td>", $info)?></td></tr>
 </table>
-<?php			 	}
-				if ($bw != 'b' && $les['f_base_students_egrp_id'] != 
-						$les['f_week_students_egrp_id']) {
-					if ($les['f_base_match'] && $les['f_week_match'] && $les['f_base_students_egrp_id'] != $empty_egrp_id && $les['f_week_students_egrp_id'] != $empty_egrp_id) { ?>
+<?php		}
+		if ($bw != 'b' && $les['f_base_students_egrp_id'] !=
+				$les['f_week_students_egrp_id']) {
+			if ($les['f_base_match'] && $les['f_week_match'] && $les['f_base_students_egrp_id'] != $empty_egrp_id && $les['f_week_students_egrp_id'] != $empty_egrp_id) { ?>
 <span class="mark inschrijvinggewijzigd"></span>
-<?php					} else if (($les['f_base_match'] && !$les['f_week_match']) || $les['f_week_students_egrp_id'] == $empty_egrp_id)  { ?>
+<?php			} else if (($les['f_base_match'] && !$les['f_week_match']) || $les['f_week_students_egrp_id'] == $empty_egrp_id)  { ?>
 <span class="mark uitgeschreven"></span>
-<?php					} else { ?>
+<?php			} else { ?>
 <span class="mark ingeschreven"></span>
-<?php					}
-				}
-				if ($comment) { ?>
+<?php			}
+		}
+		if ($comment) { ?>
 <div class="comment"><?=$comment?></div>
-<?php				} ?>
+<?php		} ?>
 <div class="clear"></div></div>
-<?php				$les = next($data);
-			}
-?></td>
-<?php		 } ?>
-</tr>
-<?php	}?>
-</table>
+<?php		$blocks[$les['f_d']][] = array(
+			'start' => (int)$les['f_t'],
+			'end' => (int)$les['f_t'] + max((int)$les['f_dur'], 600),
+			'class' => $extra,
+			'title' => $title,
+			'html' => ob_get_clean());
+	}
+
+	// the usual start time of every lesson period (timeSlot)
+	$slots = array();
+	foreach ($slot_starts as $u => $starts) {
+		arsort($starts);
+		$slots[$u] = array_key_first($starts);
+	}
+	ksort($slots);
+
+	// vertical range: from the earliest to the latest thing on the screen
+	$day_start = NULL;
+	$day_end = NULL;
+	foreach ($blocks as $day => $list) foreach ($list as $blk) {
+		if ($day_start === NULL || $blk['start'] < $day_start) $day_start = $blk['start'];
+		if ($day_end === NULL || $blk['end'] > $day_end) $day_end = $blk['end'];
+	}
+	foreach ($slots as $start) {
+		if ($day_start === NULL || $start < $day_start) $day_start = $start;
+		if ($day_end === NULL || $start + 600 > $day_end) $day_end = $start + 600;
+	}
+	if ($day_start === NULL) { $day_start = 8*3600; $day_end = 16*3600; }
+	$day_start = 300*floor($day_start/300);
+	$day_end = 300*ceil($day_end/300);
+	$height = px($day_end - $day_start);
+
+	// time lines: at the start of every lesson period, or every hour if there are none
+	$lines = array();
+	if (count($slots)) foreach ($slots as $u => $start) $lines[$start] = '<b>'.$u.'</b> '.hhmm($start);
+	else for ($t = 3600*ceil($day_start/3600); $t < $day_end; $t += 3600) $lines[$t] = hhmm($t);
+
+	foreach ($blocks as $day => &$list) layout_lanes($list);
+	unset($list);
+?>
+<div id="rooster" class="tijden">
+<div class="kop"></div>
+<?php	for ($j = 1; $j <= 5; $j++) { ?>
+<div class="kop"><?=isodayname($j)?> <?=date("j-n", strtotime('+'.($j - 1).' days', $thismonday))?></div>
+<?php	} ?>
+<div class="tijdas" style="height: <?=$height?>px">
+<?php	foreach ($lines as $t => $label) { ?>
+<div class="tijdlabel" style="top: <?=px($t - $day_start)?>px"><?=$label?></div>
+<?php	} ?>
+</div>
+<?php	for ($j = 1; $j <= 5; $j++) { ?>
+<div class="dag" style="height: <?=$height?>px">
+<?php		foreach ($lines as $t => $label) { ?>
+<div class="lijn" style="top: <?=px($t - $day_start)?>px"></div>
+<?php		}
+		foreach ($blocks[$j] as $blk) { ?>
+<div class="blok<?=$blk['class']?>" title="<?=htmlenc($blk['title'])?>" style="top: <?=px($blk['start'] - $day_start)?>px; height: <?=px($blk['end'] - $blk['start']) - 1?>px; left: <?=round(100*$blk['lane']/$blk['lanes'], 3)?>%; width: <?=round(100/$blk['lanes'], 3)?>%">
+<?=$blk['html']?></div>
+<?php		} ?>
+</div>
+<?php	} ?>
+</div>
 <?php if ($bw == 'w') { ?>
 <div class="noprint small">Kleurcodes en symbolen:
 <span class="legenda uitval">&nbsp;&nbsp;&nbsp;&nbsp;</span>&nbsp;uitval,

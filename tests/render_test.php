@@ -1,0 +1,83 @@
+<?php
+// usage: php tests/render_test.php [b|w] > /tmp/rooster.html  (then open it in a browser)
+// renders the schedule part of index.php with synthetic data, no database
+$repo = dirname(__FILE__).'/..';
+$bw = isset($argv[1]) ? $argv[1] : 'w';
+date_default_timezone_set('Europe/Amsterdam');
+function fatal($s) { throw new Exception($s); }
+function htmlenc($s) { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
+function dereference($array, $key) { if (!array_key_exists($key, $array)) fatal("no $key"); return $array[$key]; }
+
+$common = file_get_contents("$repo/common.php");
+preg_match('/function isodayname.*?\n}\n/s', $common, $m); eval($m[0]);
+$a = strpos($common, '// which versions are shown in the basisrooster');
+$b = strpos($common, 'function master_query(');
+eval(substr($common, $a, $b - $a));
+
+$index = file_get_contents("$repo/index.php");
+$a = strpos($index, 'function make_link(');
+$b = strpos($index, '$empty_egrp_id =');
+eval(substr($index, $a, $b - $a));
+$a = strpos($index, "<?php\n\t// decide for every version");
+$b = strpos($index, "<?php if (\$bw == 'w') { ?>");
+$render = substr($index, $a, $b - $a);
+
+$link_tail = '&amp;bw='.$bw.'&amp;wk=">'; $link_tail_tail = '';
+$entity_name = '153'; $entity_type = 'LOKAAL'; $entity_multiple = 0;
+$empty_egrp_id = 1;
+$thismonday = mktime(0, 0, 0, 12, 7, 2026);
+
+$slot = array(1 => '8:30', '9:20', '10:30', '11:20', '12:40', '13:30', '14:40', '15:30', '16:20');
+function sec($hm) { list($h, $m) = explode(':', $hm); return 3600*$h + 60*$m; }
+$id = 0; $data = array();
+function les($d, $u, $groups, $teachers, $o = array()) {
+	global $id, $data, $slot;
+	$id++;
+	$row = array('f_aid' => $id, 'zid' => 1000 + $id, 'f_azid' => 5000 + $id,
+		'f_d' => $d, 'f_u' => $u, 'f_t' => $u ? sec($slot[$u]) : 0, 'f_dur' => 3000,
+		'f_s' => 'normal', 'f_new' => 0, 'f_changed' => '', 'f_change' => '',
+		'f_groups' => $groups, 'f_subjects' => '', 'f_teachers' => $teachers, 'f_locations' => '153',
+		'f_base_students_egrp_id' => 2, 'f_week_students_egrp_id' => 2,
+		'f_base_match' => 1, 'f_week_match' => 1,
+		's_id' => NULL, 's_aid' => NULL, 's_d' => NULL, 's_u' => NULL, 's_t' => NULL,
+		's_groups' => NULL, 's_subjects' => NULL, 's_teachers' => NULL, 's_locations' => NULL);
+	foreach ($o as $k => $v) $row[$k] = $v;
+	$data[$id] = $row;
+	return $id;
+}
+function pair($a, $b) {
+	global $data;
+	foreach (array(array($a, $b), array($b, $a)) as $p) {
+		list($x, $y) = $p;
+		$data[$x]['s_id'] = $y; $data[$x]['s_aid'] = $data[$y]['f_aid'];
+		foreach (array('d', 'u', 't', 'groups', 'subjects', 'teachers', 'locations') as $k)
+			$data[$x]['s_'.$k] = $data[$y]['f_'.$k];
+	}
+}
+// a normal week
+for ($d = 1; $d <= 5; $d++) for ($u = 1; $u <= 8; $u += ($d + $u) % 3 ? 1 : 2)
+	les($d, $u, ($d+$u)%2 ? '6v.wisnp1' : '5h.wisb1', ($d+$u)%2 ? 'snel' : 'woll');
+// cancelled in Zermelo's way: original invalid + cancelled version, same instance
+$o = les(1, 9, '4h.re1', 'woll', array('f_s' => 'invalid', 'zid' => 77, 'f_azid' => 100));
+$c = les(1, 9, '4h.re1', 'woll', array('f_s' => 'cancelled', 'zid' => 77, 'f_azid' => 101, 'f_change' => 'Uitval'));
+pair($o, $c);
+// moved lesson: tue 9 -> wed 9 with another teacher
+$o = les(2, 9, '5v.wisnp1', 'snel', array('f_s' => 'invalid', 'zid' => 78, 'f_azid' => 110));
+$n = les(3, 9, '5v.wisnp1', 'kora', array('zid' => 78, 'f_azid' => 111, 'f_changed' => 'time,teacher', 'f_change' => 'Tijd en docent gewijzigd'));
+pair($o, $n);
+// moved out of this week
+les(5, 9, '3a1', 'kora', array('f_s' => 'invalid', 'zid' => 79));
+// extra lesson, and an extra lesson that was cancelled
+les(4, 9, '6v.wisa2', 'snel', array('f_s' => 'new', 'f_new' => 1, 'f_change' => 'Extra les'));
+les(2, 0, 'Act', '', array('f_s' => 'cancelled', 'f_new' => 1, 'f_t' => sec('16:20'), 'f_dur' => 3000));
+// activity without time slot, overlapping lessons on thursday
+les(4, 0, 'Act', 'berk,harh,luij,rusm,scgl,wejo,zwip', array('f_t' => sec('10:00'), 'f_dur' => 9000));
+// shortened lesson (other time in the same slot)
+les(5, 8, '4h.wismp3', 'woll', array('f_t' => sec('15:30'), 'f_dur' => 1800));
+// sort like master_query
+uasort($data, function ($a, $b) { return [$a['f_d'], $a['f_t'], $a['f_dur']] <=> [$b['f_d'], $b['f_t'], $b['f_dur']]; });
+?>
+<!DOCTYPE html><html><head><meta charset="UTF-8"><link rel="stylesheet" href="<?=$repo?>/css/style.css"></head>
+<body><div class="container"><p><?=$bw == 'b' ? 'Basisrooster' : 'Weekrooster'?> van lokaal 153
+<?php eval('?>'.$render); ?>
+</div></body></html>

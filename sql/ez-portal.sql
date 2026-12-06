@@ -257,6 +257,9 @@ CREATE TABLE `log` (
   `appointment_zid` int(11) NOT NULL,
   `appointment_instance_zid` int(11) NOT NULL,
   `appointment_state` set('normal','cancelled','new','invalid') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `appointment_new` tinyint(1) NOT NULL DEFAULT 0,
+  `appointment_changed` set('time','location','teacher','group') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `change_text_id` int(11) DEFAULT NULL,
   `appointment_created` timestamp NOT NULL DEFAULT '0000-00-00 00:00:00',
   `appointment_lastModified` timestamp NOT NULL DEFAULT '0000-00-00 00:00:00'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

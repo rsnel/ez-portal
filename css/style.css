@@ -184,3 +184,64 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 	padding-top: .3ex;
 	padding-bottom: .3ex;
 }
+/* schedule with flexible times: a time axis and five day columns,
+   lessons are placed absolutely on their start time and duration */
+#rooster.tijden {
+	display: grid;
+	grid-template-columns: 4.5em repeat(5, minmax(0, 1fr));
+	border: 1px solid black;
+}
+#rooster.tijden .kop {
+	font-weight: bold;
+	text-align: center;
+	border-bottom: 1px solid black;
+	border-left: 1px solid black;
+}
+#rooster.tijden .kop:first-child {
+	border-left: 0px;
+}
+#rooster.tijden .tijdas, #rooster.tijden .dag {
+	position: relative;
+}
+#rooster.tijden .dag {
+	border-left: 1px solid black;
+}
+#rooster.tijden .tijdlabel {
+	position: absolute;
+	left: 2px;
+	font-size: 11px;
+	white-space: nowrap;
+}
+#rooster.tijden .lijn {
+	position: absolute;
+	left: 0px;
+	right: 0px;
+	border-top: 1px dotted #c0c0c0;
+}
+#rooster.tijden .blok {
+	position: absolute;
+	box-sizing: border-box;
+	overflow: hidden;
+	border: 1px solid #989898;
+	border-radius: 3px;
+}
+/* white by default, :where() has no specificity, so .uitval, .extra, ... win */
+:where(.blok) {
+	background-color: white;
+}
+/* show the whole lesson when it does not fit */
+#rooster.tijden .blok:hover {
+	overflow: visible;
+	height: auto !important;
+	min-height: fit-content;
+	z-index: 10;
+	box-shadow: 2px 2px 4px #888888;
+}
+#rooster.tijden .blok .les {
+	border: 0px;
+}
+@media print {
+	#rooster.tijden .blok {
+		break-inside: avoid;
+	}
+}
