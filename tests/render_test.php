@@ -5,7 +5,22 @@ $repo = dirname(__FILE__).'/..';
 $bw = isset($argv[1]) ? $argv[1] : 'w';
 date_default_timezone_set('Europe/Amsterdam');
 function fatal($s) { throw new Exception($s); }
-function config($k) { return ($k == 'TEACHERS_UPPERCASE' || $k == 'GROUPS_UPPERCASE') ? (getenv('UPPER') ? 'true' : 'false') : ''; }
+function config($k) {
+	if ($k == 'TIME_AXIS_GROUPS') return getenv('AXIS') ? '1,2,3|4,5,6' : '';
+	return ($k == 'TEACHERS_UPPERCASE' || $k == 'GROUPS_UPPERCASE') ? (getenv('UPPER') ? 'true' : 'false') : ''; }
+// lessons of the whole week for the time axis (AXIS=1): onderbouw and
+// bovenbouw share 8:30, 9:20 and 12:40, the rest differs
+function db_all_assoc($q) {
+	$ob = array(1 => '8:30', '9:20', '10:30', '11:20', '12:40', '13:30', '14:40', '15:30', '16:20');
+	$bb = array(1 => '8:30', '9:20', '10:10', '11:00', '12:40', '13:40', '14:30', '15:20');
+	$rows = array();
+	foreach (array(array($ob, '1a1'), array($bb, '5v.wisb1')) as $set) foreach ($set[0] as $u => $hm) {
+		list($h, $m) = explode(':', $hm);
+		$rows[] = array('u' => $u, 't' => 3600*$h + 60*$m, 'groups' => $set[1], 'n' => 10);
+		$rows[] = array('u' => $u, 't' => 3600*$h + 60*$m + 300, 'groups' => $set[1], 'n' => 1); // outlier
+	}
+	return $rows;
+}
 function db_single_field($q) { return 0; } // no subject_renames table
 function htmlenc($s) { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 function dereference($array, $key) { if (!array_key_exists($key, $array)) fatal("no $key"); return $array[$key]; }
@@ -14,7 +29,7 @@ $common = file_get_contents("$repo/common.php");
 preg_match('/function isodayname.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_teacher.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_group.*?\n}\n/s', $common, $m); eval($m[0]);
-foreach (array('subject_renames', 'subject_spelling', 'subject_base', 'group_subject_base', 'split_group', 'display_subject', 'stored_name_candidates') as $fn) { preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $common, $m); eval($m[0]); }
+foreach (array('time_axis_columns', 'time_axis_column_label', 'time_axis_slots', 'subject_renames', 'subject_spelling', 'subject_base', 'group_subject_base', 'split_group', 'display_subject', 'stored_name_candidates') as $fn) { preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $common, $m); eval($m[0]); }
 $a = strpos($common, '// which versions are shown in the basisrooster');
 $b = strpos($common, 'function master_query(');
 eval(substr($common, $a, $b - $a));
@@ -27,6 +42,7 @@ $a = strpos($index, "<?php\n\t// decide for every version");
 $b = strpos($index, "<?php if (\$bw == 'w') { ?>");
 $render = substr($index, $a, $b - $a);
 
+$week_id = 10; $rooster_version = 1;
 $link_tail = '&amp;bw='.$bw.'&amp;wk=">'; $link_tail_tail = '';
 $entity_name = '153'; $entity_type = 'LOKAAL'; $entity_multiple = 0;
 $empty_egrp_id = 1;

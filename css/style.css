@@ -188,7 +188,11 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
    lessons are placed absolutely on their start time and duration */
 #rooster.tijden {
 	display: grid;
-	grid-template-columns: 4.5em repeat(5, minmax(0, 1fr));
+	/* time axis: a column with times (--tijd) and --kolommen columns with
+	   lesson period numbers (--uur each), then the five days */
+	--tijd: 2.8em;
+	--uur: 1.6em;
+	grid-template-columns: calc(var(--tijd) + var(--kolommen, 1) * var(--uur)) repeat(5, minmax(0, 1fr));
 	border: 1px solid black;
 }
 #rooster.tijden .kop {
@@ -208,9 +212,32 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 }
 #rooster.tijden .tijdlabel {
 	position: absolute;
-	left: 2px;
 	font-size: 11px;
 	white-space: nowrap;
+}
+#rooster.tijden .tijdlabel.tijd {
+	left: 2px;
+}
+#rooster.tijden .tijdlabel.uur {
+	font-weight: bold;
+	text-align: center;
+}
+/* header of the time axis: the names of the columns (e.g. 1-3, 4-6) */
+#rooster.tijden .kop.as {
+	font-size: 9px;
+	font-weight: normal;
+	white-space: nowrap;
+	text-align: left;
+}
+#rooster.tijden .kop.as span {
+	display: inline-block;
+	text-align: center;
+}
+#rooster.tijden .kop.as span.tijd {
+	width: var(--tijd);
+}
+#rooster.tijden .kop.as span.uur {
+	width: var(--uur);
 }
 #rooster.tijden .lijn {
 	position: absolute;

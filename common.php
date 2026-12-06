@@ -29,6 +29,7 @@ $config_defaults = array(
 	'TEACHERS_UPPERCASE' => 'false',
 	'GROUPS_UPPERCASE' => 'false',
 	'SUBJECTS_SPELLING' => '',
+	'TIME_AXIS_GROUPS' => '',
 	'ROOMS_SECONDARY_BRANCHES' => 'true',
 	'APPOINTMENT_EXTRA_FIELDS' => 'changeDescription,timeChanged,locationChanged,teacherChanged,groupChanged,locations'
 );
@@ -905,6 +906,72 @@ function capitalize_subject($name) {
 function display_teacher($names) {
 	if (config('TEACHERS_UPPERCASE') != 'true') return $names;
 	return htmlenc(strtoupper(html_entity_decode($names, ENT_QUOTES, 'UTF-8')));
+}
+
+// the columns of lesson period numbers in the time axis, from config
+// TIME_AXIS_GROUPS: years separated by commas, columns by '|', e.g.
+// '1,2,3|4,5,6' for onderbouw and bovenbouw; returns array of arrays of
+// years, empty if not configured
+function time_axis_columns() {
+	$cols = array();
+	foreach (explode('|', config('TIME_AXIS_GROUPS')) as $col) {
+		$years = array();
+		foreach (explode(',', $col) as $y) if (trim($y) !== '') $years[] = (int)trim($y);
+		if (count($years)) $cols[] = $years;
+	}
+	return $cols;
+}
+
+// the header of a column of the time axis: 1-3 for 1,2,3
+function time_axis_column_label($years) {
+	sort($years);
+	if (count($years) > 1 && end($years) - $years[0] == count($years) - 1)
+		return $years[0].'-'.end($years);
+	return implode(',', $years);
+}
+
+// the start time of every lesson period per column of the time axis, from all
+// lessons of the basisrooster in this week and version (not only the shown
+// ones, so that the axis is the same everywhere); a lesson belongs to a
+// column by the year of its first group (the digits at the start of the
+// name: 4h.wismp3 is year 4); returns array(column => array(timeSlot => start))
+function time_axis_slots($week_id, $rooster_version, $cols) {
+	$year2col = array();
+	foreach ($cols as $c => $years) foreach ($years as $y) $year2col[$y] = $c;
+
+	$rows = db_all_assoc(<<<EOQ
+		SELECT a.appointment_timeSlot u, TIME_TO_SEC(a.appointment_time) t,
+			a.groups, COUNT(*) n
+		FROM log AS l
+		JOIN appointments AS a USING (appointment_id)
+		WHERE l.week_id = ? AND l.rooster_version_created <= ?
+		AND l.rooster_version_deleted > ? AND a.appointment_timeSlot > 0
+		AND l.appointment_state != 'new' AND NOT l.appointment_new
+		AND a.groups != ''
+		GROUP BY a.appointment_timeSlot, a.appointment_time, a.groups
+		EOQ, $week_id, $rooster_version, $rooster_version);
+
+	$counts = array();
+	foreach ($rows as $r) {
+		if (!preg_match('/^(\d+)/', $r['groups'], $m)) continue;
+		if (!isset($year2col[(int)$m[1]])) continue;
+		$c = $year2col[(int)$m[1]];
+		if (!isset($counts[$c][$r['u']][$r['t']])) $counts[$c][$r['u']][$r['t']] = 0;
+		$counts[$c][$r['u']][$r['t']] += $r['n'];
+	}
+
+	// the most common start time of every lesson period
+	$slots = array();
+	foreach ($cols as $c => $years) {
+		$slots[$c] = array();
+		if (!isset($counts[$c])) continue;
+		foreach ($counts[$c] as $u => $starts) {
+			arsort($starts);
+			$slots[$c][$u] = (int)array_key_first($starts);
+		}
+		ksort($slots[$c]);
+	}
+	return $slots;
 }
 
 // renames of subjects for display, from the table subject_renames:

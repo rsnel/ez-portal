@@ -709,13 +709,29 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 			'html' => ob_get_clean());
 	}
 
-	// the usual start time of every lesson period (timeSlot)
-	$slots = array();
-	foreach ($slot_starts as $u => $starts) {
-		arsort($starts);
-		$slots[$u] = array_key_first($starts);
+	// the time axis: a column with start times and one or more columns with
+	// the numbers of the lesson periods (one per group of years, config
+	// TIME_AXIS_GROUPS); without that config one column from the shown lessons
+	$axis_cols = time_axis_columns();
+	if (count($axis_cols)) {
+		$axis_labels = array_map('time_axis_column_label', $axis_cols);
+		$axis_slots = time_axis_slots($week_id, $rooster_version, $axis_cols);
+	} else {
+		$axis_labels = array('');
+		$axis_slots = array(0 => array());
+		foreach ($slot_starts as $u => $starts) {
+			arsort($starts);
+			$axis_slots[0][$u] = (int)array_key_first($starts);
+		}
+		ksort($axis_slots[0]);
 	}
-	ksort($slots);
+	$ncols = count($axis_labels);
+
+	// per start time: the lesson period number in every column (or NULL)
+	$axis = array();
+	foreach ($axis_slots as $c => $slots)
+		foreach ($slots as $u => $start) $axis[$start][$c] = $u;
+	ksort($axis);
 
 	// vertical range: from the earliest to the latest thing on the screen
 	$day_start = NULL;
@@ -724,7 +740,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 		if ($day_start === NULL || $blk['start'] < $day_start) $day_start = $blk['start'];
 		if ($day_end === NULL || $blk['end'] > $day_end) $day_end = $blk['end'];
 	}
-	foreach ($slots as $start) {
+	foreach ($axis as $start => $nrs) {
 		if ($day_start === NULL || $start < $day_start) $day_start = $start;
 		if ($day_end === NULL || $start + 600 > $day_end) $day_end = $start + 600;
 	}
@@ -733,27 +749,43 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 	$day_end = 300*ceil($day_end/300);
 	$height = px($day_end - $day_start);
 
-	// time lines: at the start of every lesson period, or every hour if there are none
-	$lines = array();
-	if (count($slots)) foreach ($slots as $u => $start) $lines[$start] = '<b>'.$u.'</b> '.hhmm($start);
-	else for ($t = 3600*ceil($day_start/3600); $t < $day_end; $t += 3600) $lines[$t] = hhmm($t);
+	// time lines: at every start time, or every hour if there are none
+	$lines = array_keys($axis);
+	if (!count($lines)) for ($t = 3600*ceil($day_start/3600); $t < $day_end; $t += 3600) $lines[] = $t;
+
+	// the labels of the time axis: per line the time and the numbers, adjacent
+	// columns with the same number at the same time are joined
+	$axis_html = array();
+	foreach ($lines as $t) {
+		$top = px($t - $day_start);
+		$axis_html[] = '<div class="tijdlabel tijd" style="top: '.$top.'px">'.hhmm($t).'</div>';
+		$c = 0;
+		while ($c < $ncols) {
+			$u = isset($axis[$t][$c]) ? $axis[$t][$c] : NULL;
+			$span = 1;
+			while ($u !== NULL && $c + $span < $ncols && isset($axis[$t][$c + $span]) &&
+				$axis[$t][$c + $span] == $u) $span++;
+			if ($u !== NULL) $axis_html[] = '<div class="tijdlabel uur" style="top: '.$top.
+				'px; left: calc(var(--tijd) + '.$c.' * var(--uur)); width: calc('.$span.
+				' * var(--uur))">'.$u.'</div>';
+			$c += $span;
+		}
+	}
 
 	foreach ($blocks as $day => &$list) layout_lanes($list);
 	unset($list);
 ?>
-<div id="rooster" class="tijden">
-<div class="kop"></div>
+<div id="rooster" class="tijden" style="--kolommen: <?=$ncols?>">
+<div class="kop as"><span class="tijd"></span><?php foreach ($axis_labels as $label) { ?><span class="uur"><?=$label?></span><?php } ?></div>
 <?php	for ($j = 1; $j <= 5; $j++) { ?>
 <div class="kop"><?=isodayname($j)?> <?=date("j-n", strtotime('+'.($j - 1).' days', $thismonday))?></div>
 <?php	} ?>
 <div class="tijdas" style="height: <?=$height?>px">
-<?php	foreach ($lines as $t => $label) { ?>
-<div class="tijdlabel" style="top: <?=px($t - $day_start)?>px"><?=$label?></div>
-<?php	} ?>
+<?=implode("\n", $axis_html)?>
 </div>
 <?php	for ($j = 1; $j <= 5; $j++) { ?>
 <div class="dag" style="height: <?=$height?>px">
-<?php		foreach ($lines as $t => $label) { ?>
+<?php		foreach ($lines as $t) { ?>
 <div class="lijn" style="top: <?=px($t - $day_start)?>px"></div>
 <?php		}
 		foreach ($blocks[$j] as $blk) { ?>
