@@ -35,6 +35,20 @@ foreach ($weeks as $week) {
 	}
 }
 
+// weeks that were synced before estimated groups existed (they are made
+// from a complete week with only a basisrooster, maybe a later one)
+foreach (weeks_without_estgrps() as $w) {
+	try {
+		db_begin();
+		couple_best_estgrps_to_week($w['week_id']);
+		db_commit();
+	} catch (Throwable $e) {
+		db_rollback();
+		echo("warning: coupling estimated groups failed in week_id={$w['week_id']}: ".
+			$e->getMessage()."\n");
+	}
+}
+
 $fatal_throws = false;
 
 lock_release('appointments');

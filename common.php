@@ -1342,6 +1342,46 @@ function cleanup_unfinished_pversion($week_id) {
 // find the estimated groups (made from a complete 'basis' week) that
 // are most suitable for this week: the most recent ones at or before this week
 // in the same schoolInSchoolYear, if there are none, the first ones after it
+// couple the best set of estimated groups to the newest complete schedule
+// version of a week, returns true if something was coupled
+function couple_best_estgrps_to_week($week_id) {
+	$rooster_id = db_single_field(
+		'SELECT MAX(rooster_id) FROM roosters WHERE week_id = ? AND rooster_ok = 1', $week_id);
+	if (!$rooster_id) return false;
+	$estgrps_id = find_optimal_estgrp_for_week($week_id);
+	if (!$estgrps_id) {
+		echo("week_id=$week_id: no estimated groups available\n");
+		return false;
+	}
+	echo("week_id=$week_id: coupling estgrps_id=$estgrps_id to rooster_id=$rooster_id\n");
+	couple_estgrps_to_rooster($rooster_id, $estgrps_id);
+	return true;
+}
+
+// weeks of non-archived projects whose newest complete schedule version has
+// no estimated groups, while there are estimated groups in the project
+// (e.g. because they were made later, from a week after it)
+function weeks_without_estgrps() {
+	return db_all_assoc(<<<EOQ
+		SELECT r.week_id
+		FROM roosters AS r
+		JOIN (
+			SELECT week_id, MAX(rooster_id) rooster_id
+			FROM roosters WHERE rooster_ok = 1 GROUP BY week_id
+		) AS newest USING (week_id, rooster_id)
+		JOIN weeks AS w ON w.week_id = r.week_id
+		JOIN sisys AS s ON s.sisy_id = w.sisy_id
+		WHERE r.estgrps_id IS NULL AND s.sisy_archived != 1
+		AND EXISTS (
+			SELECT 1 FROM estgrps
+			JOIN pversions USING (pversion_id)
+			JOIN weeks AS w2 USING (week_id)
+			WHERE w2.sisy_id = w.sisy_id
+		)
+		ORDER BY w.year, w.week
+		EOQ);
+}
+
 function find_optimal_estgrp_for_week($week_id) {
 	$info = db_single_row("SELECT sisy_id, year, week FROM weeks WHERE week_id = ?", $week_id);
 	if (!$info || !$info['year'] || !$info['week']) fatal("week week_id=$week_id is broken");

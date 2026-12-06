@@ -106,16 +106,7 @@ function estgrps_show($estgrps_id) {
 
 // couple the best set to the newest complete schedule version of a week
 function estgrps_couple_week($week_id) {
-	$rooster_id = db_single_field(
-		'SELECT MAX(rooster_id) FROM roosters WHERE week_id = ? AND rooster_ok = 1', $week_id);
-	if (!$rooster_id) return;
-	$estgrps_id = find_optimal_estgrp_for_week($week_id);
-	if (!$estgrps_id) {
-		echo("week_id=$week_id: no estimated groups available\n");
-		return;
-	}
-	echo("week_id=$week_id: coupling estgrps_id=$estgrps_id to rooster_id=$rooster_id\n");
-	couple_estgrps_to_rooster($rooster_id, $estgrps_id);
+	couple_best_estgrps_to_week($week_id);
 }
 
 function estgrps_couple($week_id) {
