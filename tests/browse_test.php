@@ -33,7 +33,9 @@ function db_all_assoc($q) {
 		array('cat_id' => 3, 'cat_name' => '6V', 'entity_id' => 21, 'entity_name' => '6V.wisB1', 'entity_type' => 'LESGROEP'),
 		array('cat_id' => 4, 'cat_name' => '5H', 'entity_id' => NULL, 'entity_name' => NULL, 'entity_type' => NULL));
 	if (strpos($q, 'u.isEmployee')) return array(array('entity_id' => 5, 'entity_name' => 'snel') + $user);
-	if (strpos($q, 'u.isStudent')) return array(array('entity_id' => 6, 'entity_name' => '12345') + array_merge($user, array('firstName' => 'Jan', 'isStudent' => 1, 'isEmployee' => 0)));
+	if (strpos($q, 'u.isStudent')) return array(array('entity_id' => 6, 'entity_name' => '12345') + array_merge($user, array('firstName' => 'Jan', 'isStudent' => 1, 'isEmployee' => 0)),
+		array('entity_id' => 9, 'entity_name' => '23456') + array_merge($user, array('firstName' => 'Piet', 'isStudent' => 1, 'isEmployee' => 0)),
+		array('entity_id' => 11, 'entity_name' => '34567') + array_merge($user, array('firstName' => 'Kees', 'isStudent' => 1, 'isEmployee' => 0)));
 	if (strpos($q, "'LOKAAL'")) return array(array('entity_id' => 7, 'entity_name' => '153'));
 	if (strpos($q, "'VAK'")) return array(array('entity_id' => 8, 'entity_name' => '/wisb'));
 	if (strpos($q, 'FROM roosters WHERE')) return array(
@@ -47,16 +49,29 @@ function db_all_assoc($q) {
 		array('appointment_state' => 'normal', 'appointment_new' => 0, 'appointment_changed' => 'time,teacher',
 		'appointment_instance_zid' => 78, 'appointment_zid' => 111, 'change_description' => NULL, 'appointment_day' => 3, 'start' => 59400, 'duration' => 3000, 'slot' => 0,
 		'groups' => '', 'subjects' => 'act', 'teachers' => 'kora,snel', 'locations' => ''));
+	if (strpos($q, 'COUNT(*) n') && strpos($q, 'STAMKLAS')) return array(
+		array('entity_id' => 6, 'entity_name' => '6V1', 'n' => 30),
+		array('entity_id' => 6, 'entity_name' => '6V2', 'n' => 4),
+		array('entity_id' => 9, 'entity_name' => '5H1', 'n' => 12),
+		array('entity_id' => 9, 'entity_name' => '5H2', 'n' => 12));
 	if (strpos($q, 'FROM entity_zids AS z') && strpos($q, 'parent_name')) return array($sisy + array('entitiy_zid_id' => 1, 'entity_id' => 3, 'entity_zid' => 999, 'parent_entity_id' => NULL, 'bos_id' => 1, 'bos_name' => 'OVC', 'parent_id' => NULL, 'parent_name' => NULL));
 	if (strpos($q, 'z.parent_entity_id = ?')) return array(array('entity_id' => 20, 'entity_name' => '6V1', 'entity_type' => 'STAMKLAS', 'sisy_project' => 'ovc', 'sisy_year' => 2026));
 	fwrite(STDERR, "unknown query: $q\n"); return array();
 }
+// STAMKLAS_SOURCE=est uses estimated groups, otherwise the fallback from lessons
+function db_single_field($q) {
+	if (strpos($q, 'MAX(estgrps_id)')) return getenv('STAMKLAS_SOURCE') == 'est' ? 3 : NULL;
+	fwrite(STDERR, "unknown field: $q\n"); return NULL;
+}
 function db_all_assoc_rekey($q) {
+	if (strpos($q, 'FROM estgrp2ppl')) return array(6 => '6V1');
 	if (strpos($q, 'GROUP BY entity_type')) return array('PERSOON' => 2000, 'LOKAAL' => 80);
 	return array(1 => 300, 2 => 5, 2147483647 => 295);
 }
 function db_single_row($q) {
 	global $sisy, $user;
+	if (strpos($q, 'FROM estgrps')) return array('year' => 2026, 'week' => 49);
+	if (strpos($q, 'JOIN roosters USING (week_id)')) return array('week_id' => 10, 'year' => 2026, 'week' => 50);
 	if (strpos($q, 'log_rows')) return array('log_rows' => 1, 'appointments' => 2, 'participations' => 3, 'roosters' => 4, 'last_sync' => 'wk49zo11:54');
 	if (strpos($q, 'FROM sisys WHERE')) return $sisy;
 	if (strpos($q, 'FROM weeks JOIN sisys')) return $sisy + array('week_id' => 10, 'year' => 2026, 'week' => 50, 'monday' => mktime(0,0,0,12,7,2026), 'ma' => 1, 'di' => 1, 'wo' => 1, 'do' => 1, 'vr' => 0, 'last_sync' => 'wk49');

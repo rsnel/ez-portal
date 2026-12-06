@@ -80,7 +80,8 @@ function show_names($sisy) {
 }
 
 function full_name($user) {
-	return trim($user['firstName'].' '.$user['prefix'].' '.$user['lastName']);
+	return implode(' ', array_filter(array($user['firstName'], $user['prefix'], $user['lastName']),
+		function ($part) { return $part != ''; }));
 }
 
 function header_links($extra = '') { ?>
@@ -145,6 +146,79 @@ function page_overview() {
 <?php	html_end();
 }
 
+// the stamklas of every student in a schoolInSchoolYear, returns
+// array(entity_id => stamklas name(s), how it was determined)
+// - from the estimated basisgroepen (estgrps) if there are any, they are
+//   made from a complete week with a basisrooster
+// - otherwise from the newest synced week: the stamklas that occurs most
+//   often in the lessons that the student takes part in
+function student_stamklassen($sisy_id) {
+	$estgrps_id = db_single_field(<<<EOQ
+		SELECT MAX(estgrps_id)
+		FROM estgrps
+		JOIN pversions USING (pversion_id)
+		JOIN weeks USING (week_id)
+		WHERE sisy_id = ?
+		EOQ, $sisy_id);
+
+	if ($estgrps_id) {
+		$map = db_all_assoc_rekey(<<<EOQ
+			SELECT ee.entity_id, GROUP_CONCAT(DISTINCT g.entity_name ORDER BY g.entity_name)
+			FROM estgrp2ppl AS ep
+			JOIN entities AS g ON g.entity_id = ep.entity_id AND g.entity_type = 'STAMKLAS'
+			JOIN entities2egrps AS ee ON ee.egrp_id = ep.egrp_id
+			WHERE ep.estgrps_id = ?
+			GROUP BY ee.entity_id
+			EOQ, $estgrps_id);
+		$week = db_single_row(<<<EOQ
+			SELECT year, week FROM estgrps
+			JOIN pversions USING (pversion_id) JOIN weeks USING (week_id)
+			WHERE estgrps_id = ?
+			EOQ, $estgrps_id);
+		return array($map, 'uit de basisgroepen van week '.$week['year'].'-'.$week['week']);
+	}
+
+	$week = db_single_row(<<<EOQ
+		SELECT week_id, year, week FROM weeks
+		JOIN roosters USING (week_id)
+		WHERE sisy_id = ? AND rooster_ok = 1
+		AND year*100 + week <= YEAR(NOW())*100 + WEEK(NOW(), 3)
+		ORDER BY year DESC, week DESC
+		EOQ, $sisy_id);
+	if (!$week) $week = db_single_row(<<<EOQ
+		SELECT week_id, year, week FROM weeks
+		JOIN roosters USING (week_id)
+		WHERE sisy_id = ? AND rooster_ok = 1
+		ORDER BY year, week
+		EOQ, $sisy_id);
+	if (!$week) return array(array(), 'niet beschikbaar (nog geen rooster ingelezen)');
+
+	$counts = db_all_assoc(<<<EOQ
+		SELECT st.entity_id, g.entity_name, COUNT(*) n
+		FROM log AS l
+		JOIN appointments AS a USING (appointment_id)
+		JOIN entities2egrps AS ge ON ge.egrp_id = a.groups_egrp_id
+		JOIN entities AS g ON g.entity_id = ge.entity_id AND g.entity_type = 'STAMKLAS'
+		JOIN participations AS p ON p.week_id = l.week_id
+			AND p.appointment_instance_zid = l.appointment_instance_zid
+			AND p.participations_version_deleted = 2147483647
+		JOIN entities2egrps AS st ON st.egrp_id = p.students_egrp_id
+		WHERE l.week_id = ? AND l.rooster_version_deleted = 2147483647
+		GROUP BY st.entity_id, g.entity_id
+		EOQ, $week['week_id']);
+
+	$best = array();
+	foreach ($counts as $c) {
+		if (!isset($best[$c['entity_id']]) || $c['n'] > $best[$c['entity_id']]['n'])
+			$best[$c['entity_id']] = $c;
+		else if ($c['n'] == $best[$c['entity_id']]['n'])
+			$best[$c['entity_id']]['entity_name'] .= ','.$c['entity_name'];
+	}
+	$map = array();
+	foreach ($best as $id => $c) $map[$id] = $c['entity_name'];
+	return array($map, 'geschat uit de lessen van week '.$week['year'].'-'.$week['week']);
+}
+
 function page_sisy($sisy_id) {
 	$sisy = get_sisy($sisy_id);
 	require_allowed($sisy);
@@ -201,6 +275,23 @@ function page_sisy($sisy_id) {
 		ORDER BY e.entity_name
 		EOQ, $sisy_id);
 
+	list($stamklas, $stamklas_source) = student_stamklassen($sisy_id);
+	$per_stamklas = array();
+	foreach ($students as &$st) {
+		$st['stamklas'] = isset($stamklas[$st['entity_id']]) ? $stamklas[$st['entity_id']] : '';
+		foreach (explode(',', $st['stamklas']) as $k) if ($k != '') {
+			if (!isset($per_stamklas[$k])) $per_stamklas[$k] = 0;
+			$per_stamklas[$k]++;
+		}
+	}
+	unset($st);
+	usort($students, function ($a, $b) {
+		// students without stamklas at the end
+		return ($a['stamklas'] == '') <=> ($b['stamklas'] == '') ?:
+			strnatcasecmp($a['stamklas'], $b['stamklas']) ?:
+			strnatcasecmp($a['entity_name'], $b['entity_name']);
+	});
+
 	$rooms = db_all_assoc(<<<EOQ
 		SELECT e.entity_id, e.entity_name
 		FROM entity_zids AS z
@@ -255,7 +346,9 @@ function page_sisy($sisy_id) {
 			$by_cat[$row['cat_id']] = array('name' => $row['cat_name'],
 				'STAMKLAS' => array(), 'LESGROEP' => array());
 		if ($row['entity_id']) $by_cat[$row['cat_id']][$row['entity_type']][] =
-			rlink($row['entity_name']);
+			rlink($row['entity_name']).($row['entity_type'] == 'STAMKLAS' &&
+				isset($per_stamklas[$row['entity_name']]) ?
+				'&nbsp;<span class="tiny">('.$per_stamklas[$row['entity_name']].')</span>' : '');
 	}
 	foreach ($by_cat as $cat_id => $cat) { ?>
 <tr><td><?=rlink($cat['name'])?> <?=blink(array('e' => $cat_id), '&#9432;')?></td>
@@ -280,11 +373,12 @@ function page_sisy($sisy_id) {
 <p class="lijst"><?php foreach ($subjects as $v) echo(rlink($v['entity_name'], substr($v['entity_name'], 1)).' '); ?></p>
 
 <h3 id="leerlingen">Leerlingen (<?=count($students)?>)</h3>
+<p>Stamklas: <?=$stamklas_source?>.</p>
 <details><summary>toon alle leerlingen</summary>
 <table class="info">
-<tr><th>leerlingnummer</th><?=$names ? '<th>naam</th>' : ''?></tr>
+<tr><th>stamklas</th><th>leerlingnummer</th><?=$names ? '<th>naam</th>' : ''?></tr>
 <?php	foreach ($students as $s) { ?>
-<tr><td><?=rlink($s['entity_name'])?></td><?=$names ? '<td>'.full_name($s).'</td>' : ''?></tr>
+<tr><td><?=rlinks($s['stamklas'])?></td><td><?=rlink($s['entity_name'])?> <?=blink(array('e' => $s['entity_id']), '&#9432;')?></td><?=$names ? '<td>'.full_name($s).'</td>' : ''?></tr>
 <?php	} ?>
 </table>
 </details>
@@ -491,6 +585,11 @@ function page_entity($entity_id) {
 		$user['isEmployee'] ? 'medewerker' : '', $user['isStudent'] ? 'leerling' : '',
 		$user['isFamilyMember'] ? 'ouder/verzorger' : '')))?></td></tr>
 <tr><td>rollen</td><td><?=implode(', ', roles($user))?></td></tr>
+<?php		if ($user['isStudent']) foreach ($allowed as $z) {
+			list($map, $source) = student_stamklassen($z['sisy_id']);
+			if (!isset($map[$entity_id])) continue; ?>
+<tr><td>stamklas <?=$z['sisy_year']?></td><td><?=rlinks($map[$entity_id])?> <span class="tiny">(<?=$source?>)</span></td></tr>
+<?php		} ?>
 </table>
 <?php	} ?>
 <h3>Roosterprojecten</h3>
