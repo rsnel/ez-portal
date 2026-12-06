@@ -1,8 +1,14 @@
 #!/usr/bin/php
-<?
+<?php
 
 require_once('common.php');
 require_once('zportal.php');
+
+// sync.php must not run at the same time (they both create entities, groups, ...)
+while (!lock_acquire('appointments', 'updating metadata')) {
+	echo("lock busy, waiting...\n");
+	sleep(3);
+}
 
 // set the token of someone that canViewProjectSchedules and canViewProjectNames
 set_employee_token();
@@ -29,4 +35,7 @@ update_rooms();
 echo("updating weeks\n");
 update_weeks();
 check_doubles();
+// the empty group is used by the viewer
+db_get_id('egrp_id', 'egrps', 'egrp', '');
+lock_release('appointments');
 ?>

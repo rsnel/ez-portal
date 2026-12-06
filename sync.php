@@ -1,27 +1,42 @@
 #!/usr/bin/php
-<?
+<?php
 require_once('common.php');
 require_once('zportal.php');
 
-// release the lock if the process gets terminated
-function shutdown_function() {
-	lock_release('appointments');
+while (!lock_acquire('appointments', 'updating appointments')) {
+	echo("lock busy, waiting...\n");
+	sleep(3);
 }
 
 set_employee_token();
 
 $weeks = get_weeks_to_update();
 
-register_shutdown_function('shutdown_function');
+echo('updating appointments in '.count($weeks)." weeks\n");
 
-while (!lock_acquire('appointments', 'updating appointments in '.count($weeks).' weken')) {
-	echo("lock busy, waiting...\n");
-	sleep(3);
+// every week is updated in its own transaction, if something goes wrong
+// in a week, that week is rolled back and we continue with the next one
+$fatal_throws = true;
+$failed = array();
+
+foreach ($weeks as $week) {
+	try {
+		db_begin();
+		update_appointments_in_week($week);
+		db_commit();
+	} catch (Throwable $e) {
+		db_rollback();
+		$failed[] = $week['week_id'];
+		echo("ERROR in week {$week['year']}-{$week['week']} (week_id={$week['week_id']}): ".
+			$e->getMessage()."\n");
+		if (!($e instanceof FatalError)) echo($e->getTraceAsString()."\n");
+	}
 }
 
-foreach ($weeks as $week)
-	update_appointments_in_week($week);
+$fatal_throws = false;
 
-// lock release automatically when the script finished
+lock_release('appointments');
+
+if (count($failed)) fatal('update failed in week_id(s) '.implode(',', $failed));
 
 ?>

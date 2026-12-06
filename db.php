@@ -10,8 +10,11 @@ function fatal_mysqli($function_name) {
 	fatal($function_name.' ('.mysqli_errno($GLOBALS['db']).'): '.mysqli_error($GLOBALS['db']));
 }
 
-if (!mysqli_set_charset($db, "utf8"))
+if (!mysqli_set_charset($db, "utf8mb4"))
 	fatal_mysqli('mysqli_set_charset');
+
+// GROUP_CONCAT is used to build lists of ids, which must not be truncated
+db_direct('SET SESSION group_concat_max_len = 16777216');
 
 // create & execute statement
 function db_vce_stmt($query, $args) {
@@ -244,17 +247,39 @@ function db_get_id($id_name, $table) {
 		$values[] = &$args[$i+1];
 	}
 
-	// this locking does not work ... FIXME, use db_get_id_new
-	db_direct("LOCK TABLES $table WRITE");
+	// no LOCK TABLES here: it implicitly commits the running transaction;
+	// all writers that could race (sync.php, update.php) hold the
+	// 'appointments' lock (see lock_acquire()), and tables where
+	// a web request can insert (entities, users, sisys) have a unique key,
+	// so INSERT IGNORE + a locking re-read handles the remaining races
 	$id = db_vsingle_field('SELECT '.$id_name.' FROM '.$table.' WHERE '.$select, $values);
-	if (!$id) {
-		if (db_vexec('INSERT INTO '.$table.' SET '.$insert, $values) != 1) 
-			fatal('expected INSERT to affect precisely 1 row, but it did not');
-		$id = mysqli_insert_id($GLOBALS['db']);
-	} 
-	db_direct('UNLOCK TABLES');
+	if ($id) return $id;
+
+	if (db_vexec('INSERT IGNORE INTO '.$table.' SET '.$insert, $values) == 1)
+		return db_last_insert_id();
+
+	// someone else inserted it concurrently, a locking read sees committed rows
+	$res = db_vquery('SELECT '.$id_name.' FROM '.$table.' WHERE '.$select.
+		' LIMIT 1 LOCK IN SHARE MODE', $values);
+	$row = mysqli_fetch_row($res);
+	mysqli_free_result($res);
+	if (!$row || !$row[0]) fatal("db_get_id: unable to insert or find row in $table");
+	$id = $row[0];
 
 	return $id;
+}
+
+function db_begin() {
+	if (!mysqli_begin_transaction($GLOBALS['db'])) fatal_mysqli('mysqli_begin_transaction');
+}
+
+function db_commit() {
+	if (!mysqli_commit($GLOBALS['db'])) fatal_mysqli('mysqli_commit');
+}
+
+function db_rollback() {
+	// may be called after an error, so do not call fatal() here
+	@mysqli_rollback($GLOBALS['db']);
 }
 
 function db_last_insert_id() {

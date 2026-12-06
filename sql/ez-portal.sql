@@ -41,7 +41,8 @@ CREATE TABLE `access` (
   `access_token` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
   `entity_id` int(11) NOT NULL,
   `access_refreshed` timestamp NOT NULL DEFAULT current_timestamp(),
-  `access_expires` timestamp NOT NULL DEFAULT '0000-00-00 00:00:00'
+  `access_expires` timestamp NOT NULL DEFAULT '0000-00-00 00:00:00',
+  `access_limited` tinyint(1) NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=COMPACT;
 
 -- --------------------------------------------------------

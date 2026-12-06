@@ -21,21 +21,28 @@ $config_defaults = array(
 	'PORTAL' => '?',
 	'STRIP_CATEGORIE_OF_STAMKLAS' => 'true',
 	'DOCFILTER' => 'TRUE',
-	'MAX_LESUUR' => '1',
+	'MAX_LESUUR' => '9',
 	'NAMES_BUG' => 'none',
 	'TIMEZONE' => 'Europe/Amsterdam',
 	'CAPITALIZE' => 'none',
 	'RESPECT_HOLIDAYS' => 'true'
 );
 
+class FatalError extends Exception {}
+
+// when this is true, fatal() throws a FatalError instead of exiting,
+// update.php uses this to roll back a single week and continue with the next
+$fatal_throws = false;
+
 // fatal() is for system errors that should not happen during usage
 function fatal($string) {
 	static $fatal_count = 0;
-	if ($fatal_count > 0) exit; // bail out on double error
+	if ($GLOBALS['fatal_throws']) throw new FatalError($string);
+	if ($fatal_count > 0) exit(1); // bail out on double error
 	$fatal_count++;
         if (php_sapi_name() != 'cli') header('Content-type: text/plain');
         echo("fatal:$string\n");
-        exit;
+        exit(1);
 }
 
 if (!isset($_SERVER['EZ_PORTAL_INSTITUTION']) || !$_SERVER['EZ_PORTAL_INSTITUTION'])
@@ -47,6 +54,7 @@ if (!file_exists($config_file)) fatal('config file '.$config_file.' does not exi
 
 require_once($config_file);
 require_once('db.php');
+require_once('pairs.php');
 
 function get_config() {
 	global $config_defaults;
@@ -83,6 +91,21 @@ if (!is_writable(config('DATADIR')) || !is_readable(config('DATADIR')))
 	fatal('datadir '.config('DATADIR').' is not writable or readable');
 
 date_default_timezone_set(config('TIMEZONE'));
+
+// let MariaDB use the same timezone as PHP, this matters for FROM_UNIXTIME(),
+// UNIX_TIMESTAMP() and WKTM(); named timezones need the timezone tables
+// (mysql_tzinfo_to_sql), if they are not loaded, fall back to the current offset
+try {
+	$tz_ok = @mysqli_query($GLOBALS['db'], "SET time_zone = '".
+		mysqli_real_escape_string($GLOBALS['db'], config('TIMEZONE'))."'");
+} catch (mysqli_sql_exception $e) {
+	$tz_ok = false;
+}
+if (!$tz_ok) {
+	db_exec('SET time_zone = ?', date('P'));
+	if (php_sapi_name() == 'cli') fwrite(STDERR, 'warning: MariaDB timezone tables not loaded, '.
+		'using fixed offset '.date('P')." instead of ".config('TIMEZONE')."\n");
+}
 
 function vchecksetarray($base, $keys) {
 	if (!is_array($base)) return false;
@@ -132,28 +155,50 @@ function remove_access_token_cookie() {
 	set_access_token_cookie(time() - 3600);
 }
 
+// use the token of an employee to talk to the portal, try the candidates
+// in random order, a token that is refused by the portal is marked as expired
 function set_employee_token() {
-	$candidates = db_all_assoc_rekey(<<<EOQ
-		SELECT *
+	$candidates = db_all_assoc(<<<EOQ
+		SELECT access_id, access_token, entity_name
 		FROM users
-		JOIN access
-		USING (entity_id)
+		JOIN access USING (entity_id)
+		JOIN entities USING (entity_id)
 		WHERE TIMESTAMPDIFF(HOUR, NOW(), access_expires) >= 1
 		AND isEmployee = 1 AND access_limited = 0
 		EOQ);
 
-	if (!count($candidates))
-		fatal("no user available with sufficient permissions to do anything meaningful");
+	shuffle($candidates);
 
-	$candidate = $candidates[array_rand($candidates)];
+	foreach ($candidates as $candidate) {
+		zportal_set_access_token(dereference($candidate, 'access_token'));
 
-	zportal_set_access_token(dereference($candidate, 'access_token'));
+		/* verify if the token still works */
+		list($httpcode, $ret) = zportal_request(zportal_url('tokens/~current'));
 
-	/* verify if the token still works (fatal error when not...) */
-	$tokeninfo = zportal_GET_row("tokens/~current");
+		if ($httpcode == 401 || $httpcode == 403) {
+			echo("token of {$candidate['entity_name']} (access_id={$candidate['access_id']}) ".
+				"refused by portal (HTTP $httpcode), marking it as expired\n");
+			db_exec('UPDATE access SET access_expires = NOW() WHERE access_id = ?',
+				$candidate['access_id']);
+			continue;
+		}
 
-	db_exec("UPDATE access SET access_refreshed = NOW() WHERE access_id = ?",
-		dereference($candidate, 'access_id'));
+		if ($httpcode != 200) fatal("got HTTP code $httpcode from portal: $ret");
+
+		$json = json_decode($ret, true);
+		$tokeninfo = dereference($json, 'response', 'data', 0);
+
+		// the portal may have extended the validity of the token
+		db_exec(<<<EOQ
+			UPDATE access SET access_refreshed = NOW(), access_expires = FROM_UNIXTIME(?)
+			WHERE access_id = ?
+			EOQ, dereference($tokeninfo, 'expires'), $candidate['access_id']);
+
+		echo("using token of {$candidate['entity_name']} (access_id={$candidate['access_id']})\n");
+		return;
+	}
+
+	fatal("no user available with sufficient permissions to do anything meaningful");
 }
 
 function db_get_entity_id($entity_name, $entity_type) {
@@ -325,9 +370,11 @@ function update_categories() {
 			fatal('portal inconsistent!?!?!');
 
 		db_exec(<<<EOQ
-			INSERT IGNORE INTO entity_zids ( entity_id, bos_id, sisy_id, entity_zid )
+			INSERT INTO entity_zids ( entity_id, bos_id, sisy_id, entity_zid )
 			VALUES ( ?, ?, ?, ? )
-			EOQ, $entity_id, $bos_id, $sisy_id, dereference($categorie, 'id'));
+			ON DUPLICATE KEY UPDATE bos_id = ?, entity_zid = ?
+			EOQ, $entity_id, $bos_id, $sisy_id, dereference($categorie, 'id'),
+			$bos_id, dereference($categorie, 'id'));
 	}
 }
 
@@ -348,11 +395,13 @@ function update_groups() {
 		if (!$info) fatal("categorie ".dereference($group, 'departmentOfBranch')." of $entity_name not found");
 		$entity_id = db_get_entity_id($entity_name, $isMainGroup?'STAMKLAS':'LESGROEP');
 		db_exec(<<<EOQ
-			INSERT IGNORE INTO entity_zids ( entity_id, parent_entity_id,
+			INSERT INTO entity_zids ( entity_id, parent_entity_id,
 				bos_id, sisy_id, entity_zid )
 			VALUES ( ?, ?, ?, ?, ? )
+			ON DUPLICATE KEY UPDATE parent_entity_id = ?, bos_id = ?, entity_zid = ?
 			EOQ, $entity_id, $info['entity_id'], $info['bos_id'],
-			$info['sisy_id'], dereference($group, 'id'));
+			$info['sisy_id'], dereference($group, 'id'),
+			$info['entity_id'], $info['bos_id'], dereference($group, 'id'));
 	}
 }
 
@@ -493,7 +542,10 @@ function update_weeks_of_sisy($sisy_id, $startYear) {
 			'year' => $year, 'week' => date("W", $thursday), 'monday' => $first,
 			'ma' => $status[0], 'di' => $status[1], 'wo' => $status[2],
 			'do' => $status[3], 'vr' => $status[4]);
-		$week_id = db_get_id('week_id', 'weeks', 'year', $year, 'week', date("W", $thursday));
+		// a week belongs to a schoolInSchoolYear, there can be more than one
+		// schoolInSchoolYear in a year (other school, other project)
+		$week_id = db_get_id('week_id', 'weeks', 'sisy_id', $sisy_id,
+			'year', $year, 'week', (int)date("W", $thursday));
 		db_exec(<<<EOQ
 			UPDATE weeks SET sisy_id = ?, monday_timestamp = FROM_UNIXTIME(?),
 				ma = ?, di = ?, wo = ?, do = ?, vr = ? WHERE week_id = ?
@@ -527,120 +579,73 @@ function generate_pairs($week_id, $rooster_version) {
 		WHERE rooster_version_deleted >= $rooster_version AND week_id = $week_id
 		EOQ);
 
-	$list = db_all_assoc(<<<EOQ
-		SELECT log_id id, appointment_id, appointment_instance_zid zid, appointment_state state 
+	$list = db_all_assoc_rekey(<<<EOQ
+		SELECT log_id id, log_id, appointment_id, appointment_instance_zid zid, appointment_state state
 		FROM log
-		WHERE appointment_id IS NOT NULL
-		AND rooster_version_created <= $rooster_version AND week_id = $week_id
+		WHERE rooster_version_created <= $rooster_version AND week_id = $week_id
 		AND rooster_version_deleted > $rooster_version
 		ORDER BY appointment_instance_zid, log_id
 		EOQ);
+	foreach ($list as $id => &$row) $row['id'] = $id;
+	unset($row);
 
-        $pairs = db_all_assoc_rekey(<<<EOQ
-		SELECT log_id, appointment_id, pair_id, paired_log_id
+	// pairs that are valid in this version (so they come from earlier versions)
+	$old = db_all_assoc_rekey(<<<EOQ
+		SELECT pair_id, log_id, paired_log_id
 		FROM pairs
 		WHERE rooster_version_created <= $rooster_version
 		AND rooster_version_deleted > $rooster_version AND week_id = $week_id
 		EOQ);
 
-	if (!count($list)) return;
+	$wanted = compute_pairs($list);
 
-	$b = array_shift($list);
+	// remove old pairs that are not wanted anymore (or that are double)
+	$have = array();
+	foreach ($old as $pair_id => $pair) {
+		if (isset($wanted[$pair['log_id']]) && !isset($have[$pair['log_id']]) &&
+				$wanted[$pair['log_id']] == $pair['paired_log_id']) {
+			$have[$pair['log_id']] = 1;
+			continue;
+		}
+		db_exec(<<<EOQ
+			UPDATE pairs SET rooster_version_deleted = $rooster_version
+			WHERE pair_id = ?
+			EOQ, $pair_id);
+	}
 
-	foreach ($list as $a) {
-                if ($a['zid'] == $b['zid']) {
-                        echo("match {$a['id']} <-> {$b['id']} ({$a['state']}-{$b['state']})\n");
-                        if (!isset($pairs[$b['id']])) {
-                                unset($pairs[$b['id']]);
-                                unset($pairs[$a['id']]);
-				db_exec(<<<EOQ
-					INSERT INTO pairs ( week_id, rooster_version_created, log_id,
-						paired_log_id, appointment_id )
-					VALUES ( ?, ?, ?, ?, ? )
-					EOQ, $week_id, $rooster_version, $b['id'], $a['id'],
-					$a['appointment_id']);
-				db_exec(<<<EOQ
-					INSERT INTO pairs ( week_id, rooster_version_created, log_id,
-						paired_log_id, appointment_id )
-					VALUES ( ?, ?, ?, ?, ? )
-					EOQ, $week_id, $rooster_version, $a['id'], $b['id'],
-					$b['appointment_id']);
-                        } else if ($pairs[$b['id']]['paired_log_id'] == $a['id']) {
-                                // ok, already available
-                        } else {
-				// soft-overwrite old pair
-				db_exec(<<<EOQ
-					UPDATE pairs SET rooster_version_deleted = $rooster_version
-					WHERE pair_id = ? OR pair_id = ?
-					EOQ, $pairs[$b['id']]['pair_id'], $pairs[$a['id']]['pair_id']);
-				db_exec(<<<EOQ
-					INSERT INTO pairs ( week_id, rooster_version_created,
-						log_id, paired_log_id, appointment_id )
-					VALUES ( ?, ?, ?, ?, ? )
-					EOQ, $week_id, $rooster_version, $b['id'], $a['id'],
-					$a['appointment_id']);
-				db_exec(<<<EOQ
-					INSERT INTO pairs ( week_id, rooster_version_created,
-						log_id, paired_log_id, appointment_id )
-					VALUES ( ?, ?, ?, ?, ? )
-					EOQ, $week_id, $rooster_version, $a['id'], $b['id'],
-					$b['appointment_id']);
-                        }
-                }
-                $b = $a;
+	// add new pairs
+	foreach ($wanted as $log_id => $paired_log_id) {
+		if (isset($have[$log_id])) continue;
+		echo("pair $log_id -> $paired_log_id\n");
+		db_exec(<<<EOQ
+			INSERT INTO pairs ( week_id, rooster_version_created, log_id,
+				paired_log_id, appointment_id )
+			VALUES ( ?, ?, ?, ?, ? )
+			EOQ, $week_id, $rooster_version, $log_id, $paired_log_id,
+			$list[$paired_log_id]['appointment_id']);
 	}
 }
 
-function lock_release($type) {
-	// we can only release a lock when it is ours, so we check by 
-	// including our PID
-	$PID = getmypid();
-	
-	$affected_rows = db_exec('DELETE FROM locking WHERE locking_id = ? AND locking_pid = ?',
-		$type, $PID);
+// locks are MariaDB user level locks (GET_LOCK), they are bound to the database
+// connection, so they are released automatically if the process dies
+function lock_name($type) {
+	return 'ez-portal:'.config('MYSQL_DBNAME').':'.$type;
+}
 
-	if (!$affected_rows) fatal('tried to delete a non-existing lock or a lock that was not ours');
+function lock_release($type) {
+	db_single_field('SELECT RELEASE_LOCK(?)', lock_name($type));
 }
 
 function lock_acquire($type, $string) {
-	$PID = getmypid();
-	do {
-		$lock = db_single_row(<<<EOQ
-			SELECT UNIX_TIMESTAMP(locking_last_timestamp) timestamp
-			FROM locking
-			WHERE locking_id = ?
-			EOQ, $type);
-		if ($lock === NULL) {
-			$affected_rows = db_exec(<<<EOQ
-				INSERT IGNORE INTO locking ( locking_id, locking_pid, locking_status )
-				VALUES ( ?, ?, ? )
-				EOQ, $type, $PID, $string);
-
-			if ($affected_rows) return 1; // success
-
-			// we've lost the race, retry
-		} else {
-			// there already is a lock... let's look how old it is
-			$age = time() - $lock['timestamp'];
-			if ($age < 120) return 0; // lock is not old enough
-			
-			// lock is too old to be active, remove it
-			// and try to take it
-			db_exec('DELETE FROM locking WHERE locking_id = ?', $type);
-		}
-	} while (1);
+	if (db_single_field('SELECT GET_LOCK(?, 0)', lock_name($type)) != 1) return 0;
+	echo("lock $type acquired: $string\n");
+	return 1;
 }
 
 function lock_renew($type, $string) {
-	$PID = getmypid();
-	// we can only renew a lock if it exists and if it's ours, so we include
-	// our PID and check if something happened (affected rows)
-	$affected_rows = db_exec(<<<EOQ
-		UPDATE locking
-		SET locking_status = ?, locking_last_timestamp = NOW(6)
-		WHERE locking_id = ? AND locking_pid = ?
-		EOQ, $string, $type, $PID);
-	if (!$affected_rows) fatal('tried to renew a lock that was not ours...');
+	// check that we still hold the lock
+	if (db_single_field('SELECT IS_USED_LOCK(?) = CONNECTION_ID()', lock_name($type)) != 1)
+		fatal("lock $type is not ours ($string)");
 }
 
 function show_cancelled($les, $bw) {
@@ -903,14 +908,14 @@ function get_weeks_to_update($past = false) {
 		$offset = $_SERVER['REQUEST_TIME'] + 2*24*60*60 + (10 + 7*60)*60;
 		$current_week = date('W', $offset);
 		$current_year = date('o', $offset);
-		$future= " AND year > $current_year OR ( year = $current_year AND week >= $current_week )";
+		$future = " AND ( year > $current_year OR ( year = $current_year AND week >= $current_week ) )";
 	} else $future = '';
 	if (config('RESPECT_HOLIDAYS') == 'true') {
 		$respect_holidays = ' AND ( ma OR di OR wo OR do OR vr )';
 	} else $respect_holidays = '';
 
 	return db_all_assoc(<<<EOQ
-		SELECT week_id, year, week, sisy_project, sisy_zid,
+		SELECT week_id, year, week, sisy_id, sisy_project, sisy_zid,
 			UNIX_TIMESTAMP(monday_timestamp) monday_unix_timestamp,
 			ma, di, wo, do, vr
 		FROM weeks
@@ -949,16 +954,23 @@ function update_appointments_in_week($week) {
 
 	$week_last_sync = time(); // record the time that the sync started
 
+	// an unfinished last version can only be left behind by a run from before
+	// we used transactions, clean it up so that it can be done again
+	cleanup_unfinished_rooster_version($week['week_id']);
+	cleanup_unfinished_pversion($week['week_id']);
+
 	$roosters = db_all_assoc_rekey(<<<EOQ
 		SELECT rooster_id, UNIX_TIMESTAMP(rooster_lastModified) lastModified, rooster_ok ok
 		FROM roosters
 		WHERE week_id = ?
+		ORDER BY rooster_id
 		EOQ, $week['week_id']);
 
 	$pversions = db_all_assoc_rekey(<<<EOQ
 		SELECT pversion_id, UNIX_TIMESTAMP(pversion_lastModified) lastModified, pversion_ok ok
 		FROM pversions
 		WHERE week_id = ?
+		ORDER BY pversion_id
 		EOQ, $week['week_id']);
 
 	$rooster_id = 0;
@@ -985,16 +997,18 @@ function update_appointments_in_week($week) {
 		// will be not ok)
 	}
 
-	$highest_version_in_log = db_single_field(
-		'SELECT MAX(rooster_version_created) FROM log WHERE week_id = ?', $week['week_id']);
+	// every version must have changed something: a log row created or deleted
+	// (a version can consist of only hidden appointments, then it only deletes)
+	$highest_version_in_log = db_single_field(<<<EOQ
+		SELECT GREATEST(IFNULL(MAX(rooster_version_created), 0),
+			IFNULL(MAX(NULLIF(rooster_version_deleted, 2147483647)), 0))
+		FROM log WHERE week_id = ?
+		EOQ, $week['week_id']);
 
-	if ($highest_version_in_log > $rooster_version) {
-		fatal("found log records with version $highest_version_in_log, ".
+	if ($highest_version_in_log != $rooster_version) {
+		fatal("highest version found in log is $highest_version_in_log, ".
 			"while the current version of the schedule is $rooster_version (week_id={$week['week_id']})");
-	}/* else if ($highest_version_in_log < $rooster_version) {
-		fatal("found log records with current version $rooster_version, ".
-			"highest version number found is $highest_version_in_log (week_id={$week['week_id']})");
-			}*/ 
+	}
 
 	$pversion_id = 0;
 	$participations_version = 0;
@@ -1021,34 +1035,27 @@ function update_appointments_in_week($week) {
 		'SELECT MAX(participations_version_created) FROM participations WHERE week_id = ?',
 		$week['week_id']);
 
-	if ($highest_version_in_participations > $participations_version) {
-		fatal("found log records with version $highest_version_in_participations, ".
-			"while the current version of the schedule is $participations_version");
-	} else if ($highest_version_in_participations < $participations_version) {
-		fatal("found no records with current version $participations_version, ".
-			"highest version number found is $highest_version_in_participations");
-	} 
+	if ($highest_version_in_participations != $participations_version) {
+		fatal("highest version found in participations is ".
+			"$highest_version_in_participations, while the current version of the ".
+			"participations is $participations_version (week_id={$week['week_id']})");
+	}
 
-//	if ($participations_modifiedSince < $rooster_modifiedSince)
-//		fatal("impossible: participations_modifiedSince ($participations_modifiedSince)".
-//			" < rooster_modifiedSince ($rooster_modifiedSince)");
+	// both are the highest lastModified that we have seen in a previous run
+	// (pversion_lastModified is lastModified, rooster_lastModified is
+	// appointmentLastModified), everything up to the highest one has been seen
+	$modifiedSince = max($participations_modifiedSince, $rooster_modifiedSince);
 
-	// so, there is only one modifiedsince
-	$modifiedSince = $participations_modifiedSince;
-
-	// request data, first try the cached data
+	// request data, always ask the portal (the response is still written
+	// to DATADIR by zportal_json(), but it is not read back: a cached
+	// response would hide changes made after it was stored)
 	$args = array( 'includeHidden', 'true', 'start', $start, 'end', $end,
 		'fields', $fields, 'schoolInSchoolYear', $week['sisy_zid'] );
 	if ($modifiedSince) {
 		$args[] = 'modifiedSince';
 		$args[] = $modifiedSince;
 	}
-	$json = zportal_vGET_data_cached('appointments', $args);
-	// if we did not get data from the cache, do a real request
-	// no data means:
-	// - we cached a request that returned no data
-	// - there is no request in the cache
-	if (!count($json)) $json = zportal_vGET_data('appointments', $args);
+	$json = zportal_vGET_data('appointments', $args);
 
 	// merge appointments in week starts with the current $rooster_version
 	// rooster_version and rooster_id are passed by reference!
@@ -1072,18 +1079,36 @@ function update_appointments_in_week($week) {
 	}
 
 	// if new paticipations and week is complete, and rooster type is basis, generate groups
-	if ($participations_open && $week['week_id']['ma'] && $week['week_id']['di'] &&
-			$week['week_id']['wo'] && $week['week_id']['do'] && $week['week_id']['vr']) {
+	if ($participations_open && $week['ma'] && $week['di'] &&
+			$week['wo'] && $week['do'] && $week['vr']) {
 		$type = db_single_field('SELECT rooster_type FROM roosters WHERE rooster_id = ?',
 			$rooster_id);
 		if ($type == 'basis') {
-			mk_estgrp($pversion_id, $week['sisy_id']);
+			// estimating groups is a heuristic, if it fails, the
+			// schedule itself must still be stored
+			db_direct('SAVEPOINT mk_estgrp');
+			try {
+				mk_estgrp($pversion_id, $week['sisy_id']);
+			} catch (Throwable $e) {
+				db_direct('ROLLBACK TO SAVEPOINT mk_estgrp');
+				echo('warning: estimating groups failed in week_id='.
+					$week['week_id'].': '.$e->getMessage()."\n");
+			}
 		}
 	}
 
 	if ($schedule_open) {
 		$estgrps_id = find_optimal_estgrp_for_week($week['week_id']);
-		if ($estgrps_id) couple_estgrps_to_rooster($rooster_id, $estgrps_id, true);
+		if ($estgrps_id) {
+			db_direct('SAVEPOINT couple_estgrps');
+			try {
+				couple_estgrps_to_rooster($rooster_id, $estgrps_id, true);
+			} catch (Throwable $e) {
+				db_direct('ROLLBACK TO SAVEPOINT couple_estgrps');
+				echo('warning: coupling groups failed in week_id='.
+					$week['week_id'].': '.$e->getMessage()."\n");
+			}
+		}
 	}
 
 	if (!$schedule_open && !$participations_open) {
@@ -1115,23 +1140,108 @@ function update_appointments_in_week($week) {
 	}
 }
 
-function find_optimal_estgrp_for_week($week_id) {
-	$year = db_single_field("SELECT year FROM weeks WHERE week_id = ?", $week_id);
-	$week = db_single_field("SELECT week FROM weeks WHERE week_id = ?", $week_id);
-	if (!$year || !$week) fatal("week week_id=$week_id is broken");
-	$stuff = db_single_field(<<<EOQ
-		SELECT MAX(pversion_id) FROM pversions
-		JOIN weeks USING (week_id)
-		JOIN estgrps USING (pversion_id)
-		WHERE ma = 1 AND di = 1 AND wo = 1 AND do = 1 AND vr = 1
-		AND (year > $year OR ( year = $year AND week > $week) )
-		GROUP BY week_id
-		ORDER BY year, week
-		EOQ);
-	$estgrp_id = db_single_field("SELECT estgrps_id FROM estgrps WHERE pversion_id = ?",
-		$stuff);
+// remove the last (unfinished) version of the schedule of a week:
+// delete all rows introduced in this version, undelete all rows
+// deleted in this version and remove the version itself
+function cleanup_rooster_version($rooster_id) {
+	$rooster = db_single_row('SELECT * FROM roosters WHERE rooster_id = ?', $rooster_id);
+	if (!$rooster) fatal("rooster_id=$rooster_id not found");
+	if ($rooster['rooster_ok']) fatal("rooster_id=$rooster_id is ok, refusing to clean it up");
 
-	return $estgrp_id;
+	$week_id = $rooster['week_id'];
+	$info = db_single_row(<<<EOQ
+		SELECT COUNT(rooster_id) version, MAX(rooster_id) rooster_id
+		FROM roosters WHERE week_id = ?
+		EOQ, $week_id);
+	if ($info['rooster_id'] != $rooster_id)
+		fatal("rooster_id=$rooster_id is not the last version of week_id=$week_id");
+	$version = $info['version'];
+
+	echo("cleaning up unfinished schedule version $version (rooster_id=$rooster_id, week_id=$week_id)\n");
+
+	db_exec('DELETE FROM log WHERE week_id = ? AND rooster_version_created = ?', $week_id, $version);
+	db_exec(<<<EOQ
+		UPDATE log SET rooster_version_deleted = 2147483647
+		WHERE week_id = ? AND rooster_version_deleted = ?
+		EOQ, $week_id, $version);
+	db_exec('DELETE FROM pairs WHERE week_id = ? AND rooster_version_created = ?', $week_id, $version);
+	db_exec(<<<EOQ
+		UPDATE pairs SET rooster_version_deleted = 2147483647
+		WHERE week_id = ? AND rooster_version_deleted = ?
+		EOQ, $week_id, $version);
+	db_exec('DELETE FROM roosters WHERE rooster_id = ?', $rooster_id);
+}
+
+function cleanup_pversion($pversion_id) {
+	$pversion = db_single_row('SELECT * FROM pversions WHERE pversion_id = ?', $pversion_id);
+	if (!$pversion) fatal("pversion_id=$pversion_id not found");
+	if ($pversion['pversion_ok']) fatal("pversion_id=$pversion_id is ok, refusing to clean it up");
+
+	$week_id = $pversion['week_id'];
+	$info = db_single_row(<<<EOQ
+		SELECT COUNT(pversion_id) version, MAX(pversion_id) pversion_id
+		FROM pversions WHERE week_id = ?
+		EOQ, $week_id);
+	if ($info['pversion_id'] != $pversion_id)
+		fatal("pversion_id=$pversion_id is not the last version of week_id=$week_id");
+	$version = $info['version'];
+
+	echo("cleaning up unfinished participations version $version (pversion_id=$pversion_id, week_id=$week_id)\n");
+
+	db_exec(<<<EOQ
+		DELETE FROM participations
+		WHERE week_id = ? AND participations_version_created = ?
+		EOQ, $week_id, $version);
+	db_exec(<<<EOQ
+		UPDATE participations SET participations_version_deleted = 2147483647
+		WHERE week_id = ? AND participations_version_deleted = ?
+		EOQ, $week_id, $version);
+
+	// estimated groups made from this version
+	$estgrps_id = db_single_field('SELECT estgrps_id FROM estgrps WHERE pversion_id = ?', $pversion_id);
+	if ($estgrps_id) {
+		db_exec('UPDATE roosters SET estgrps_id = NULL WHERE estgrps_id = ?', $estgrps_id);
+		db_exec('DELETE FROM egrps2appointments WHERE estgrps_id = ?', $estgrps_id);
+		db_exec('DELETE FROM estgrp2bad WHERE estgrps_id = ?', $estgrps_id);
+		db_exec('DELETE FROM estgrp2ppl WHERE estgrps_id = ?', $estgrps_id);
+		db_exec('DELETE FROM estgrps WHERE estgrps_id = ?', $estgrps_id);
+	}
+
+	db_exec('DELETE FROM pversions WHERE pversion_id = ?', $pversion_id);
+}
+
+function cleanup_unfinished_rooster_version($week_id) {
+	$last = db_single_row(<<<EOQ
+		SELECT rooster_id, rooster_ok FROM roosters WHERE week_id = ?
+		ORDER BY rooster_id DESC
+		EOQ, $week_id);
+	if ($last && !$last['rooster_ok']) cleanup_rooster_version($last['rooster_id']);
+}
+
+function cleanup_unfinished_pversion($week_id) {
+	$last = db_single_row(<<<EOQ
+		SELECT pversion_id, pversion_ok FROM pversions WHERE week_id = ?
+		ORDER BY pversion_id DESC
+		EOQ, $week_id);
+	if ($last && !$last['pversion_ok']) cleanup_pversion($last['pversion_id']);
+}
+
+// find the estimated groups (made from a complete 'basis' week) that
+// are most suitable for this week: the most recent ones at or before this week
+// in the same schoolInSchoolYear, if there are none, the first ones after it
+function find_optimal_estgrp_for_week($week_id) {
+	$info = db_single_row("SELECT sisy_id, year, week FROM weeks WHERE week_id = ?", $week_id);
+	if (!$info || !$info['year'] || !$info['week']) fatal("week week_id=$week_id is broken");
+	$yw = 100*$info['year'] + $info['week'];
+
+	return db_single_field(<<<EOQ
+		SELECT estgrps_id
+		FROM estgrps
+		JOIN pversions USING (pversion_id)
+		JOIN weeks USING (week_id)
+		WHERE sisy_id = ? AND ma = 1 AND di = 1 AND wo = 1 AND do = 1 AND vr = 1
+		ORDER BY 100*year + week <= ? DESC, ABS(100*year + week - ?), estgrps_id DESC
+		EOQ, $info['sisy_id'], $yw, $yw);
 }
 
 function merge_appointments_in_week($json, &$rooster_version, $week_id,
@@ -1189,8 +1299,10 @@ function get_appointment_id($a) {
 		'subjects = ?', $subjects,
 		'teachers = ?', $teachers,
 		'locations = ?', $locations,
-		'appointment_day = WEEKDAY(FROM_UNIXTIME(?)) + 1', $start,
-		'appointment_time = FROM_UNIXTIME(?)', $start,
+		// day and time in PHP's timezone (not the database's) and the time as
+		// a TIME string, so that the SELECT in db_get_id_new() can match it
+		'appointment_day = ?', (int)date('N', $start),
+		'appointment_time = ?', date('H:i:s', $start),
 		'appointment_timeSlot = ?', $timeSlot,
 		'appointment_duration = ?', $duration,
 		"schedulerRemark_text_id = $schedulerRemark_text_id", NULL);
@@ -1332,8 +1444,16 @@ function merge_appointment_in_week($a, &$rooster_version, $week_id, &$rooster_id
 		WHERE rooster_id = $rooster_id AND rooster_lastModified < FROM_UNIXTIME(?)
 		EOQ, $appointment_lastModified, $appointment_lastModified);
 
-	// we don't care about hidden appointments after this
-	if ($hidden) return;
+	// we don't care about hidden appointments after this, but we do
+	// record that we've seen them (for modifiedSince)
+	if ($hidden) {
+		db_exec(<<<EOQ
+			UPDATE pversions
+			SET pversion_lastModified = FROM_UNIXTIME(?)
+			WHERE pversion_id = ? AND pversion_lastModified < FROM_UNIXTIME(?)
+			EOQ, dereference($a, 'lastModified'), $pversion_id, dereference($a, 'lastModified'));
+		return;
+	}
 
 	/* now handle the participation */
 	$participation_lastModified = dereference($a, 'lastModified');
@@ -1345,7 +1465,7 @@ function merge_appointment_in_week($a, &$rooster_version, $week_id, &$rooster_id
 	$old_participation = db_single_row(<<<EOQ
 		SELECT participation_id, participations_version_created, students_egrp_id
 		FROM participations
-		WHERE appointment_instance_zid = ?
+		WHERE week_id = $week_id AND appointment_instance_zid = ?
 		AND participations_version_created <= $participations_version
 		AND participations_version_deleted > $participations_version
 		EOQ, $instance_zid);
@@ -1404,16 +1524,17 @@ function get_rooster_type($week_id, $rooster_version) {
 
 function mk_estgrp($pversion_id, $sisy_id) {
 	$pversion_info = db_single_row(<<<EOQ
-		SELECT week_id, COUNT(pversion_id) participations_version, BIT_AND(pversion_ok) ok
+		SELECT week_id, COUNT(pversion_id) participations_version, MAX(pversion_id) last_pversion_id
 		FROM pversions
 		JOIN weeks USING (week_id)
 		WHERE sisy_id = ?
 		AND week_id = ( SELECT week_id FROM pversions WHERE pversion_id = ? )
 		EOQ, $sisy_id, $pversion_id);
-	if (!$pversion_info['week_id'] || !$pversion_info['ok'])
+	// this is called while the newest version is still open (not ok), that is
+	// fine, because the whole update of the week is one transaction
+	if (!$pversion_info['week_id'] || $pversion_info['last_pversion_id'] != $pversion_id)
 		fatal("something wrong with pversion_id=$pversion_id");
 
-	print_r($week_info);
 	print_r($pversion_info);
 
 	db_exec('INSERT INTO estgrps ( pversion_id ) VALUES ( ? )', $pversion_id);
@@ -1480,6 +1601,7 @@ function mk_estgrp_in_bos($estgrps_id, $week_id, $participations_version, $bos_i
 			JOIN entities2egrps AS students ON students.egrp_id = students_egrp_id
 			JOIN entities AS student ON student.entity_id = students.entity_id
 			WHERE week_id = $week_id AND appointments.bos_id = $bos_id
+			AND log.rooster_version_deleted = 2147483647
 			AND participations_version_created <= $participations_version
 			AND participations_version_deleted > $participations_version
 			AND groups2egrps.entity_id = $entity_id AND egrp_count >= 1
@@ -1559,12 +1681,14 @@ function mk_estgrp_in_bos($estgrps_id, $week_id, $participations_version, $bos_i
 		//echo("entity_id=$entity_id\n");
 		//print_r($info);
 		//print_r($groups[$entity_id]);
-		if (count($info['aux'][$groups[$entity_id]['categorie_name']]) > 1) continue;
+		$cat = $groups[$entity_id]['categorie_name'];
+		if (!isset($info['aux'][$cat]) || count($info['aux'][$cat]) > 1) continue;
 		//exit;
 		if (!$info['lln']) continue;
 		$list = array();
 		foreach (explode(',', $info['lln']) as $ll) {
-			if ($students2category[$ll] == $groups[$entity_id]['categorie_name']) {
+			if (isset($students2category[$ll]) &&
+					$students2category[$ll] == $groups[$entity_id]['categorie_name']) {
 				$list[] = $ll;
 			}
 		}
@@ -1584,6 +1708,7 @@ function mk_estgrp_in_bos($estgrps_id, $week_id, $participations_version, $bos_i
 		if (!$info['lln']) continue;
 		print_r($info);
 		print_r($groups[$entity_id]);
+		if (!isset($info['aux'][$groups[$entity_id]['categorie_name']])) continue;
 		$todeal = $info['aux'][$groups[$entity_id]['categorie_name']];
 		print_r($todeal);
 		$infos = array();
@@ -1602,7 +1727,8 @@ function mk_estgrp_in_bos($estgrps_id, $week_id, $participations_version, $bos_i
 		echo($newname."\n");
 		$list = array();
 		foreach (explode(',', $info['lln']) as $ll) {
-			if ($students2category[$ll] == $groups[$entity_id]['categorie_name']) {
+			if (isset($students2category[$ll]) &&
+					$students2category[$ll] == $groups[$entity_id]['categorie_name']) {
 				$list[] = $ll;
 			}
 		}
@@ -1641,7 +1767,8 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 	print_r($participations_version_info);
 	if ($participations_version_info['version'] == 0) fatal("pversion not found");
 	$participations_version = $participations_version_info['version'];
-	if (!$participations_version_info['ok']) fatal("pversion broken");
+	if (!$participations_version_info['ok'] && !$allow_unfinalized_rooster)
+		fatal("pversion broken");
 
 	$rooster_version_info = db_single_row(<<<EOQ
 		SELECT COUNT(rooster_id) version, BIT_AND(rooster_ok) ok
@@ -1657,7 +1784,8 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 		SELECT groups_egrp_id, students_egrp_id FROM participations
 		JOIN log USING (appointment_instance_zid, week_id)
 		JOIN appointments USING (appointment_id)
-		WHERE participations_version_created <= $participations_version
+		WHERE log.rooster_version_deleted = 2147483647
+		AND participations_version_created <= $participations_version
 		AND participations_version_deleted > $participations_version
 		AND week_id = {$estgrps['week_id']}
 		EOQ);
@@ -1700,9 +1828,9 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 					SELECT egrp
 					FROM estgrp2ppl
 					JOIN egrps USING (egrp_id)
-					WHERE entity_id = ?
-					EOQ, $group);
-				if ($lln === NULL ) {
+					WHERE estgrps_id = ? AND entity_id = ?
+					EOQ, $estgrps_id, $group);
+				if ($lln === NULL || $lln === false) {
 					$group_name = db_single_field("SELECT entity_name FROM entities WHERE entity_id = ?", $group);
 					$missing[$group_name] = 1;
 					echo("group $group_name not found\n");
@@ -1713,7 +1841,7 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 				}
 			}	
 			if (count($missing)) {
-				echo("still missing: ".implode(',', $missing)."\n");
+				echo("still missing: ".implode(',', array_keys($missing))."\n");
 			}
 			if (count($students) == 0) {
 				/* storing empty group, because we don't have any data */

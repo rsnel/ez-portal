@@ -11,6 +11,10 @@ if (!$ch = curl_init()) fatal('error initializing cURL');
 if (!curl_setopt($ch, CURLOPT_RETURNTRANSFER, true))
 	fatal_curl();
 
+// never hang forever on the portal
+if (!curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 30)) fatal_curl();
+if (!curl_setopt($ch, CURLOPT_TIMEOUT, 300)) fatal_curl();
+
 function zportal_set_access_token($access_token) {
 	global $ch;
 	if (!curl_setopt($ch, CURLOPT_USERPWD, 'Bearer:'.$access_token))
@@ -51,7 +55,8 @@ function zportal_url($command, $query_string = '') {
 	return 'https://'.$_SERVER['EZ_PORTAL_INSTITUTION'].$common_url.$command.$query_string;
 }
 
-function zportal_json($url) {
+// do a request, return the HTTP code and the body
+function zportal_request($url) {
 	global $ch;
 
 	if (!curl_setopt($ch, CURLOPT_URL, $url)) fatal_curl();
@@ -60,9 +65,15 @@ function zportal_json($url) {
 
 	if (!($httpcode = curl_getinfo($ch, CURLINFO_HTTP_CODE))) fatal_curl();
 
+	return array($httpcode, $ret);
+}
+
+function zportal_json($url) {
+	list($httpcode, $ret) = zportal_request($url);
+
 	if ($httpcode != 200) fatal("got HTTP code $httpcode from portal: $ret, URL: $url");
 
-	if (($json = json_decode($ret, true)) == NULL) fatal("unable to decode JSON data");
+	if (($json = json_decode($ret, true)) === NULL) fatal("unable to decode JSON data");
 
 	file_put_contents(config('DATADIR').'cache_'.hash('sha256', $url).'.json', $ret);
 
