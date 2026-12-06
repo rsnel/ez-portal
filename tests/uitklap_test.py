@@ -20,8 +20,11 @@ with sync_playwright() as p:
     pg.on('pageerror', lambda e: errors.append(str(e)))
     pg.goto('file://' + page)
     # find a block whose content does not fit
+    # a block does not fit if it overflows, or if one of its lines is cut off (...)
+    fits = '''b => !(b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1 ||
+        [...b.querySelectorAll('.regel')].some(r => r.scrollWidth > r.clientWidth + 1))'''
     idx = pg.evaluate('''() => { const bl = [...document.querySelectorAll('#rooster .blok')];
-        return bl.findIndex(b => b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1); }''')
+        return bl.findIndex(b => !(%s)(b)); }''' % fits)
     check(idx >= 0, 'there is a block that does not fit (index %d)' % idx)
     blk = pg.query_selector_all('#rooster .blok')[idx]
     r = blk.bounding_box()
@@ -47,7 +50,7 @@ with sync_playwright() as p:
     check(pg.query_selector('.blok.uitgeklapt') is None, 'mouse away: no copy')
     # a block that fits gets no copy
     idx2 = pg.evaluate('''() => { const bl = [...document.querySelectorAll('#rooster .blok')];
-        return bl.findIndex(b => b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight); }''')
+        return bl.findIndex(b => (%s)(b)); }''' % fits)
     if idx2 >= 0:
         r2 = pg.query_selector_all('#rooster .blok')[idx2].bounding_box()
         pg.mouse.move(r2['x'] + r2['width']/2, r2['y'] + r2['height']/2)
