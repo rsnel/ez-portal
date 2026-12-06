@@ -53,7 +53,9 @@ SELECT week_id FROM weeks
 JOIN (
 	SELECT DISTINCT week_id FROM roosters WHERE rooster_ok = 1
 ) AS valid USING (week_id)
-WHERE year > ? OR ( year = ? AND week >= ? )
+JOIN sisys USING (sisy_id)
+WHERE sisy_archived != 1
+AND ( year > ? OR ( year = ? AND week >= ? ) )
 ORDER BY year, week
 EOQ
 , $current_year, $current_year, $current_week);
@@ -65,8 +67,25 @@ $default_week = $default_week_info['week'];
 
 if (!isset($_GET['wk'])) $_GET['wk'] = $default_week;
 
-if (!canViewProjectSchedules($access_info, $weeks[$default_week_id])) {
-	if (!canViewOwnSchedule($access_info, $weeks[$default_week_id])) {
+// a week number can occur in more than one schoolInSchoolYear (in the summer,
+// or when there are more projects), prefer the one of the default week
+$week_id = 0;
+foreach ($weeks as $idx => $week) {
+	if ($_GET['wk'] == $week['week']) {
+		if (!$week_id || $week['sisy_id'] == $default_week_info['sisy_id']) {
+			$week_id = $idx;
+			$safe_week = $week['week'];
+		}
+	}
+}
+
+if (!$week_id) {
+	$safe_week = $default_week;
+	$week_id = $default_week_id;
+}
+
+if (!canViewProjectSchedules($access_info, $weeks[$week_id])) {
+	if (!canViewOwnSchedule($access_info, $weeks[$week_id])) {
 		$img = 'https://i.imgflip.com/3krczb.jpg';
 	} else {
 		$img = 'https://i.imgflip.com/3krbxe.jpg';
@@ -78,19 +97,6 @@ Je hebt onvoldoende rechten om iets zinnigs te zien op dit roosterbord :(
 	exit;
 }
 
-$week_id = 0;
-foreach ($weeks as $idx => $week) {
-	if ($_GET['wk'] == $week['week']) {
-		$week_id = $idx;
-		$safe_week = $week['week'];
-		break;
-	}
-}
-
-if (!$week_id) {
-	$safe_week = $default_week;
-	$week_id = $default_week_id;
-}
 
 //echo("week_id=$week_id\n");
 $rooster_info = db_single_row(<<<EOQ
@@ -285,6 +291,8 @@ case 'LESGROEP':
 case 'STAMKLAS':
 	$lln_entity_ids = lln_query($entity_id, $rooster_version,
 		$participations_version, $week_id);
+	// no students: show nothing (master_query without ids shows everything)
+	if (!$lln_entity_ids) $lln_entity_ids = '0';
 	$data = master_query($lln_entity_ids, 'students', $rooster_version,
 		$participations_version, $week_id, $estgrps_id);
 	if ($entity_multiple) $type = 'groepen '.$entity_name;
@@ -310,6 +318,7 @@ case 'CATEGORIE':
 		FROM entity_zids WHERE sisy_id = ?
 		AND bos_id = ? AND parent_entity_id IN ( $entity_id )
 		EOQ, $sisy_id, $bos_id);
+	if (!$group_entity_ids) $group_entity_ids = '0';
 	$data = master_query($group_entity_ids, 'groups', $rooster_version,
 		$participations_version, $week_id, $estgrps_id);
 	if ($entity_multiple) $type = 'categorie&euml;n '.$entity_name;
@@ -395,8 +404,8 @@ function add(&$info, $name, $void = '') {
 }
 
 function add_lv(&$info, $lesgroepen, $vak) {
-        global $entity_type, $entity_multiple;
-        if ($entity_type == 'LEERLING' && !$entity_multiple) {
+        global $entity_type, $entity_multiple, $isWhat;
+        if ($entity_type == 'PERSOON' && !empty($isWhat['isStudent']) && !$entity_multiple) {
                 if ($vak != '') $info[] = enccommabr($vak);
         } else {
                 add($info, $lesgroepen);
@@ -413,6 +422,7 @@ function add_lv(&$info, $lesgroepen, $vak) {
 }
 
 function print_diff($row) {
+	$output = array();
         if ($row['f_d'] != $row['s_d'] || $row['f_u'] != $row['s_u']) {
 		//if ($row['f_d'] != $row['s_d'] /*&& $_GET['dy'] != '*'*/) $output[] = make_link($_GET['q'], print_dag($row['s_d']), $row['DAG2]).$row[UUR2];
                 /*else*/ $output[] = isodayname($row['s_d']).$row['s_u'];
@@ -432,7 +442,7 @@ function print_diff($row) {
         return implode('/', $output);
 }
 
-$empty_egrp_id = db_get_id('egrp_id', 'egrps', 'egrp', '');
+$empty_egrp_id = db_single_field("SELECT egrp_id FROM egrps WHERE egrp = ''");
 
 html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 	$(function(){
@@ -546,6 +556,11 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 					// deze les is extra
 					$extra = ' extra';
 					$comment = '(extra)';
+				} else if (show_replaced($les, $bw) && !$les['s_id']) {
+					// vervangen door een les die niet in deze week
+					// staat (of die verborgen is)
+					$extra = ' verplaatstnaar';
+					$comment = '(verplaatst)';
 				} else if (show_replaced($les, $bw)) {
 					// als:
 					// - de vervangende les zichtbaar is

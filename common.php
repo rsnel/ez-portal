@@ -556,7 +556,8 @@ function update_weeks_of_sisy($sisy_id, $startYear) {
 }
 
 function isodayname($day_number) {
-	static $days = array ( 1 => 'ma', 2 => 'di', 3 => 'wo', 4 => 'do', 5 => 'vr');
+	static $days = array ( 1 => 'ma', 2 => 'di', 3 => 'wo', 4 => 'do', 5 => 'vr',
+		6 => 'za', 7 => 'zo' );
 	return dereference($days, $day_number);
 }
 
