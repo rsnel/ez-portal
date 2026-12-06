@@ -432,31 +432,55 @@ function hhmm($seconds) {
 	return sprintf('%d:%02d', intdiv((int)$seconds, 3600), intdiv((int)$seconds%3600, 60));
 }
 
-// give every block in a day a lane (column), blocks that overlap in time
-// are placed next to each other; all blocks in a group of overlapping
-// blocks get the same width
+// give every block in a day a lane (column): blocks that overlap in time
+// are placed next to each other, all blocks in a group of overlapping
+// blocks get the same width; related blocks (same 'key': groups and
+// subjects) are kept in the same lane when possible
 function layout_lanes(&$list) {
 	usort($list, function ($a, $b) {
 		return $a['start'] <=> $b['start'] ?: $b['end'] <=> $a['end'];
 	});
-	$cluster = array();	// indices of blocks in the current group
-	$lane_end = array();	// end time of the last block in every lane
-	$cluster_end = -1;
-	$finish = function () use (&$list, &$cluster, &$lane_end) {
-		foreach ($cluster as $i) $list[$i]['lanes'] = count($lane_end);
-		$cluster = array();
-		$lane_end = array();
-	};
+
+	// first pass: groups of overlapping blocks and the number of lanes
+	// needed in every group (the maximum number of simultaneous blocks)
+	$groups = array();
+	$group_end = -1;
 	foreach ($list as $i => $blk) {
-		if ($blk['start'] >= $cluster_end) $finish();
-		$lane = 0;
-		while (isset($lane_end[$lane]) && $lane_end[$lane] > $blk['start']) $lane++;
-		$lane_end[$lane] = $blk['end'];
-		$list[$i]['lane'] = $lane;
-		$cluster[] = $i;
-		$cluster_end = max($cluster_end, $blk['end']);
+		if ($blk['start'] >= $group_end) $groups[] = array();
+		$groups[count($groups) - 1][] = $i;
+		$group_end = max($group_end, $blk['end']);
 	}
-	$finish();
+
+	// second pass: assign lanes; at the start of a block at most lanes - 1
+	// lanes are occupied, so there is always a free lane < lanes, and we
+	// may pick the preferred one if it is free
+	$preferred = array(); // key => lane where it was last placed
+	foreach ($groups as $group) {
+		$events = array();
+		foreach ($group as $i) {
+			$events[] = array($list[$i]['start'], 1);
+			$events[] = array($list[$i]['end'], -1);
+		}
+		usort($events, function ($a, $b) { return $a[0] <=> $b[0] ?: $a[1] <=> $b[1]; });
+		$lanes = 0; $active = 0;
+		foreach ($events as $e) $lanes = max($lanes, $active += $e[1]);
+
+		$lane_end = array_fill(0, $lanes, -1);
+		foreach ($group as $i) {
+			$blk = $list[$i];
+			$lane = NULL;
+			if (isset($preferred[$blk['key']])) {
+				$p = $preferred[$blk['key']];
+				if ($p < $lanes && $lane_end[$p] <= $blk['start']) $lane = $p;
+			}
+			if ($lane === NULL) for ($l = 0; $l < $lanes; $l++)
+				if ($lane_end[$l] <= $blk['start']) { $lane = $l; break; }
+			$lane_end[$lane] = $blk['end'];
+			$preferred[$blk['key']] = $lane;
+			$list[$i]['lane'] = $lane;
+			$list[$i]['lanes'] = $lanes;
+		}
+	}
 }
 
 function print_diff($row) {
@@ -658,6 +682,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 			'start' => (int)$les['f_t'],
 			'end' => (int)$les['f_t'] + max((int)$les['f_dur'], 600),
 			'class' => $extra,
+			'key' => strtolower($les['f_groups'].'|'.$les['f_subjects']),
 			'title' => $title,
 			'html' => ob_get_clean());
 	}

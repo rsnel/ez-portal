@@ -74,6 +74,13 @@ les(2, 0, 'Act', '', array('f_s' => 'cancelled', 'f_new' => 1, 'f_t' => sec('16:
 les(4, 0, 'Act', 'berk,harh,luij,rusm,scgl,wejo,zwip', array('f_t' => sec('10:00'), 'f_dur' => 9000));
 // shortened lesson (other time in the same slot)
 les(5, 8, '4h.wismp3', 'woll', array('f_t' => sec('15:30'), 'f_dur' => 1800));
+// thursday afternoon: two moved lessons of the same group and overlapping
+// activities with many teachers (related blocks must stay in one lane)
+les(4, 0, '', 'boon,heus,nila,timj,zimy', array('f_subjects' => 'Act', 'f_t' => sec('13:10'), 'f_dur' => 3600));
+les(4, 6, '3a1', 'kora', array('f_subjects' => 'wi', 'f_s' => 'invalid'));
+les(4, 0, '', 'daal,nila,papv,wata,wilr,yumi,zwip', array('f_subjects' => 'Act', 'f_t' => sec('14:10'), 'f_dur' => 3600));
+les(4, 7, '3a1', 'kora', array('f_subjects' => 'wi', 'f_s' => 'invalid'));
+les(4, 0, '', 'pien', array('f_subjects' => 'Act', 'f_t' => sec('15:10'), 'f_dur' => 3600));
 // sort like master_query
 uasort($data, function ($a, $b) { return [$a['f_d'], $a['f_t'], $a['f_dur']] <=> [$b['f_d'], $b['f_t'], $b['f_dur']]; });
 ?>

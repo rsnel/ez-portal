@@ -245,3 +245,8 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 		break-inside: avoid;
 	}
 }
+/* in a block that is too small, the start of every field must be visible
+   (e.g. 'Act' next to a long list of teachers) */
+#rooster.tijden .les tr {
+	vertical-align: top;
+}
