@@ -871,11 +871,25 @@ function search_subject($entity_name) {
 	return db_get_entity_id('/'.capitalize_subject($entity_name), 'VAK');
 }
 
-function search_on_name($entity_name) {
-	$out = db_single_field("SELECT entity_id FROM entities WHERE entity_name = ?",
-		$entity_name);
-	if (!$out) fatal("entity with name $entity_name not found");
+// names are only unique per entity_type (a room and a group can both be
+// called '#uit'), so always look up a name together with its type(s)
+function search_on_name_typed($entity_name, $types) {
+	$out = db_single_field("SELECT entity_id FROM entities WHERE entity_name = ? ".
+		"AND FIND_IN_SET(entity_type, ?)", $entity_name, $types);
+	if (!$out) fatal("entity with name $entity_name and type $types not found");
 	return $out;
+}
+
+function search_group_on_name($entity_name) {
+	return search_on_name_typed($entity_name, 'STAMKLAS,LESGROEP');
+}
+
+function search_location_on_name($entity_name) {
+	return search_on_name_typed($entity_name, 'LOKAAL');
+}
+
+function search_student_on_name($entity_name) {
+	return search_on_name_typed($entity_name, 'PERSOON');
 }
 
 function db_get_text_id($text) {
@@ -1275,10 +1289,10 @@ function get_appointment_id($a) {
 	$bos_id = db_get_id('bos_id', 'boss', 'bos_zid',
 		dereference($a, 'branchOfSchool'));
 
-	$groups_egrp_id = db_get_egrp_id($groups, 'search_on_name');
+	$groups_egrp_id = db_get_egrp_id($groups, 'search_group_on_name');
 	$subjects_egrp_id = db_get_egrp_id($subjects, 'search_subject');
 	$teachers_egrp_id = db_get_egrp_id($teachers, 'search_teacher');
-	$locations_egrp_id = db_get_egrp_id($locations, 'search_on_name');
+	$locations_egrp_id = db_get_egrp_id($locations, 'search_location_on_name');
 
 	$type_text_id = db_get_text_id(dereference($a, 'type'));
 	$schedulerRemark_text_id = db_get_text_id(dereference($a, 'schedulerRemark'));
@@ -1460,7 +1474,7 @@ function merge_appointment_in_week($a, &$rooster_version, $week_id, &$rooster_id
 	$participation_lastModified = dereference($a, 'lastModified');
 
 	$students = implode(',', functionalsort(dereference($a, 'students')));
-	$students_egrp_id = db_get_egrp_id($students, 'search_on_name');
+	$students_egrp_id = db_get_egrp_id($students, 'search_student_on_name');
 
 	// do we already have participation data?
 	$old_participation = db_single_row(<<<EOQ
@@ -1667,7 +1681,7 @@ function mk_estgrp_in_bos($estgrps_id, $week_id, $participations_version, $bos_i
 	foreach ($students as $entity_id => $info) {
 		if ($info['egrp_count'] > 1) continue;
 		echo("group {$info['egrp']} success in first round\n");
-		$egrp_id = db_get_egrp_id($info['lln'], 'search_on_name');
+		$egrp_id = db_get_egrp_id($info['lln'], 'search_student_on_name');
 		db_exec(<<<EOQ
 			INSERT INTO estgrp2ppl ( estgrps_id, entity_id, egrp_id )
 			VALUES ( $estgrps_id, $entity_id, $egrp_id )
@@ -1694,7 +1708,7 @@ function mk_estgrp_in_bos($estgrps_id, $week_id, $participations_version, $bos_i
 			}
 		}
 		$list = implode(',', functionalsort($list));
-		$egrp_id = db_get_egrp_id($list, 'search_on_name');
+		$egrp_id = db_get_egrp_id($list, 'search_student_on_name');
 		db_exec(<<<EOQ
 			INSERT INTO estgrp2ppl ( estgrps_id, entity_id, egrp_id )
 			VALUES ( $estgrps_id, $entity_id, $egrp_id )
@@ -1736,7 +1750,7 @@ function mk_estgrp_in_bos($estgrps_id, $week_id, $participations_version, $bos_i
 		$old_entity_id = $entity_id;
 		$entity_id = db_get_entity_id($newname, 'LESGROEP');
 		$list = implode(',', functionalsort($list));
-		$egrp_id = db_get_egrp_id($list, 'search_on_name');
+		$egrp_id = db_get_egrp_id($list, 'search_student_on_name');
 		$estgrp2ppl_id = db_get_id('estgrp2ppl_id', 'estgrp2ppl', 'estgrps_id', $estgrps_id,
 			'entity_id', $entity_id, 'egrp_id', $egrp_id);
 		
@@ -1858,7 +1872,7 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 					$lln[] = $ll;
 				}
 				$lln = implode(',', functionalsort($lln));
-				$egrp_id = db_get_egrp_id($lln, 'search_on_name');
+				$egrp_id = db_get_egrp_id($lln, 'search_student_on_name');
 				db_exec(<<<EOQ
 					INSERT IGNORE INTO egrps2appointments
 						( estgrps_id, appointment_id, egrp_id )
