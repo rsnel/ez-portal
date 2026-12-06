@@ -362,6 +362,14 @@ CREATE TABLE `subject_renames` (
   UNIQUE KEY `subject_from` (`subject_from`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `time_axes` (
+  `sisy_id` int(11) NOT NULL,
+  `config_hash` char(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `axis` mediumtext COLLATE utf8mb4_unicode_ci NOT NULL,
+  `time_axis_computed` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`sisy_id`, `config_hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `texts` (
   `text_id` int(11) NOT NULL,
   `text` text COLLATE utf8mb4_unicode_ci NOT NULL

@@ -626,15 +626,9 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 	unset($row);
 	$basis = ($bw == 'b') ? basis_versions($data) : array();
 	$blocks = array(1 => array(), 2 => array(), 3 => array(), 4 => array(), 5 => array());
-	$slot_starts = array(); // timeSlot => array(start => count)
 
 	foreach ($data as $id => $les) {
 		if ($les['f_d'] < 1 || $les['f_d'] > 5) continue;
-		if ($les['f_u'] > 0) {
-			if (!isset($slot_starts[$les['f_u']][$les['f_t']]))
-				$slot_starts[$les['f_u']][$les['f_t']] = 0;
-			$slot_starts[$les['f_u']][$les['f_t']]++;
-		}
 		if ($bw == 'b' && !$les['f_base_match']) continue;
 
 		$same_time = $les['s_id'] && $les['f_d'] == $les['s_d'] && $les['f_t'] == $les['s_t'];
@@ -714,21 +708,11 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 	}
 
 	// the time axis: a column with start times and one or more columns with
-	// the numbers of the lesson periods (one per group of years, config
-	// TIME_AXIS_GROUPS); without that config one column from the shown lessons
-	$axis_cols = time_axis_columns();
-	if (count($axis_cols)) {
-		$axis_labels = array_map('time_axis_column_label', $axis_cols);
-		$axis_entries = time_axis_entries($week_id, $rooster_version, $axis_cols);
-	} else {
-		$axis_labels = array('');
-		$axis_entries = array(0 => array());
-		foreach ($slot_starts as $u => $starts) {
-			arsort($starts);
-			$axis_entries[0][(int)array_key_first($starts)] = (string)$u;
-		}
-		ksort($axis_entries[0]);
-	}
+	// the lesson periods and breaks (one per group of years, config
+	// TIME_AXIS_GROUPS), the same for every week of the roosterproject
+	$project_axis = project_time_axis($sisy_id);
+	$axis_labels = $project_axis['labels'];
+	$axis_entries = $project_axis['entries'];
 	$ncols = count($axis_labels);
 
 	// per start time: the label (lesson period or break) in every column
@@ -748,6 +732,9 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 		if ($day_start === NULL || $start < $day_start) $day_start = $start;
 		if ($day_end === NULL || $start + 600 > $day_end) $day_end = $start + 600;
 	}
+	// the end of the school day (end of the last lesson period)
+	if ($project_axis['end'] !== NULL && ($day_end === NULL || $project_axis['end'] > $day_end))
+		$day_end = $project_axis['end'];
 	if ($day_start === NULL) { $day_start = 8*3600; $day_end = 16*3600; }
 	$day_start = 300*floor($day_start/300);
 	$day_end = 300*ceil($day_end/300);

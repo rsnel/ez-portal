@@ -21,11 +21,13 @@ function db_all_assoc($q) {
 	$rows[] = array('u' => 3, 't' => sec('9:00'), 'd' => 2400, 'groups' => 'act', 'n' => 50); // no year
 	return $rows;
 }
-foreach (array('time_axis_columns', 'time_axis_breaks', 'time_axis_entries') as $fn) {
+function db_single_field($q) { return 0; } // no table time_axes: always computed
+foreach (array('time_axis_columns', 'time_axis_column_label', 'time_axis_breaks', 'time_axis_entries', 'project_time_axis') as $fn) {
 	if (!preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $common, $m)) die("$fn not found\n");
 	eval($m[0]);
 }
-$e = time_axis_entries(1, 1, time_axis_columns());
+$axis = project_time_axis(2);
+$e = $axis['entries'];
 $failures = 0;
 foreach (array(0 => 'OB', 1 => 'BB') as $c => $name) {
 	$got = implode(' ', array_map(function ($t, $l) { return hm($t).'='.$l; },
@@ -36,5 +38,18 @@ foreach (array(0 => 'OB', 1 => 'BB') as $c => $name) {
 	if ($got === $expected) echo("ok   $name: $got\n");
 	else { $failures++; echo("FAIL $name\n  expected $expected\n  got      $got\n"); }
 }
+if ($axis['labels'] === array('1-3', '4-6')) echo("ok   headers 1-3, 4-6\n");
+else { $failures++; echo("FAIL headers ".json_encode($axis['labels'])."\n"); }
+// without TIME_AXIS_GROUPS: one column for all years (the lessons of both, so
+// the most common start of period 3 decides; lessons without year are skipped)
+$one = time_axis_entries(2, array(NULL));
+if (count($one) == 1 && isset($one[0][sec('8:30')]) && $one[0][sec('8:30')] === '1')
+	echo("ok   one column without TIME_AXIS_GROUPS\n");
+else { $failures++; echo("FAIL one column: ".json_encode($one)."\n"); }
+if ($axis['end'] === sec('16:10')) echo("ok   end of the day 16:10\n");
+else { $failures++; echo("FAIL end of the day: ".json_encode($axis['end'])."\n"); }
+// the stored form (json) gives the same axis back
+if (json_decode(json_encode($e), true) === $e) echo("ok   json round trip\n");
+else { $failures++; echo("FAIL json round trip\n"); }
 exit($failures ? 1 : 0);
 ?>

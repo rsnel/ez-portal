@@ -978,38 +978,46 @@ function time_axis_breaks() {
 	return $breaks;
 }
 
-// the time axis per column (group of years), inferred from all lessons of
-// the basisrooster in this week and version (not only the shown ones, so the
-// axis is the same everywhere); a lesson belongs to a column by the year of
-// its first group (the digits at the start of the name: 4h.wismp3 is year 4)
+// the time axis per column (group of years) of a roosterproject, inferred from
+// the lessons of the basisrooster in the newest version of all its weeks, so
+// it is the same in every week of the year (also in empty weeks); a lesson
+// belongs to a column by the year of its first group (the digits at the start
+// of the name: 4h.wismp3 is year 4); $cols = array(NULL): one column for all
 // - the start of every lesson period is its most common start time
 // - the length of a lesson is the most common length in that column
 // - a gap between the end of a period and the start of the next one is a
 //   break, labelled by its length (TIME_AXIS_BREAKS: K, G, W); gaps of other
 //   lengths are not shown
-// returns array(column => array(start => label)), sorted by start
-function time_axis_entries($week_id, $rooster_version, $cols) {
+// returns array(column => array(start => label)), sorted by start, and in
+// $end the end of the last lesson period (the end of the school day)
+function time_axis_entries($sisy_id, $cols, &$end = NULL) {
+	$end = NULL;
+	$all = ($cols == array(NULL));
 	$year2col = array();
-	foreach ($cols as $c => $years) foreach ($years as $y) $year2col[$y] = $c;
+	if (!$all) foreach ($cols as $c => $years) foreach ($years as $y) $year2col[$y] = $c;
 
 	$rows = db_all_assoc(<<<EOQ
 		SELECT a.appointment_timeSlot u, TIME_TO_SEC(a.appointment_time) t,
 			a.appointment_duration d, a.groups, COUNT(*) n
-		FROM log AS l
-		JOIN appointments AS a USING (appointment_id)
-		WHERE l.week_id = ? AND l.rooster_version_created <= ?
-		AND l.rooster_version_deleted > ? AND a.appointment_timeSlot > 0
+		FROM weeks AS w
+		JOIN log AS l ON l.week_id = w.week_id
+		JOIN appointments AS a ON a.appointment_id = l.appointment_id
+		WHERE w.sisy_id = ? AND l.rooster_version_deleted = 2147483647
+		AND a.appointment_timeSlot > 0
 		AND l.appointment_state != 'new' AND NOT l.appointment_new
 		AND a.groups != ''
 		GROUP BY a.appointment_timeSlot, a.appointment_time, a.appointment_duration, a.groups
-		EOQ, $week_id, $rooster_version, $rooster_version);
+		EOQ, $sisy_id);
 
 	$starts = array();	// column => timeSlot => start => count
 	$durations = array();	// column => duration => count
 	foreach ($rows as $r) {
-		if (!preg_match('/^(\d+)/', $r['groups'], $m)) continue;
-		if (!isset($year2col[(int)$m[1]])) continue;
-		$c = $year2col[(int)$m[1]];
+		if ($all) $c = 0;
+		else {
+			if (!preg_match('/^(\d+)/', $r['groups'], $m)) continue;
+			if (!isset($year2col[(int)$m[1]])) continue;
+			$c = $year2col[(int)$m[1]];
+		}
 		if (!isset($starts[$c][$r['u']][$r['t']])) $starts[$c][$r['u']][$r['t']] = 0;
 		$starts[$c][$r['u']][$r['t']] += $r['n'];
 		if (!isset($durations[$c][$r['d']])) $durations[$c][$r['d']] = 0;
@@ -1038,9 +1046,49 @@ function time_axis_entries($week_id, $rooster_version, $cols) {
 			$entries[$c][$start] = (string)$u;
 			$prev_end = $start + $length;
 		}
+		if ($prev_end !== NULL && ($end === NULL || $prev_end > $end)) $end = $prev_end;
 		ksort($entries[$c]);
 	}
 	return $entries;
+}
+
+// the time axis of a roosterproject: array('labels' => column headers,
+// 'entries' => column => array(start => label), 'end' => end of the school
+// day in seconds or NULL); uses the settings of the
+// current project (config_project()); the result is stored in the table
+// time_axes (sql/migrations/2026-12-06-time_axes.sql) for these settings,
+// $recompute forces a new computation (sync.php does that after every run)
+function project_time_axis($sisy_id, $recompute = false) {
+	$cols = time_axis_columns();
+	$labels = count($cols) ? array_map('time_axis_column_label', $cols) : array('');
+	if (!count($cols)) $cols = array(NULL);
+	$hash = md5(json_encode(array($cols, config('TIME_AXIS_BREAKS'))));
+
+	$stored = db_single_field(<<<EOQ
+		SELECT COUNT(*) FROM information_schema.tables
+		WHERE table_schema = DATABASE() AND table_name = 'time_axes'
+		EOQ);
+	if ($stored && !$recompute) {
+		$json = db_single_field('SELECT axis FROM time_axes WHERE sisy_id = ? AND config_hash = ?',
+			$sisy_id, $hash);
+		if ($json) {
+			$stored_axis = json_decode($json, true);
+			if (isset($stored_axis['entries'])) return array('labels' => $labels,
+				'entries' => $stored_axis['entries'], 'end' => $stored_axis['end']);
+		}
+	}
+
+	$entries = time_axis_entries($sisy_id, $cols, $end);
+	$json = json_encode(array('entries' => $entries, 'end' => $end));
+	if ($stored) {
+		// axes computed with other settings are not needed anymore
+		db_exec('DELETE FROM time_axes WHERE sisy_id = ? AND config_hash != ?', $sisy_id, $hash);
+		db_exec(<<<EOQ
+			INSERT INTO time_axes ( sisy_id, config_hash, axis ) VALUES ( ?, ?, ? )
+			ON DUPLICATE KEY UPDATE axis = ?, time_axis_computed = NOW()
+			EOQ, $sisy_id, $hash, $json, $json);
+	}
+	return array('labels' => $labels, 'entries' => $entries, 'end' => $end);
 }
 
 // renames of subjects for display, from the table subject_renames:

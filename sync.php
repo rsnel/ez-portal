@@ -49,6 +49,19 @@ foreach (weeks_without_estgrps() as $w) {
 	}
 }
 
+// the time axis of every roosterproject that was synced (with its own settings)
+$synced_sisys = array();
+foreach ($weeks as $week) $synced_sisys[$week['sisy_id']] = true;
+foreach (array_keys($synced_sisys) as $sisy_id) {
+	try {
+		config_project($sisy_id);
+		project_time_axis($sisy_id, true);
+	} catch (Throwable $e) {
+		echo("warning: computing the time axis of sisy_id=$sisy_id failed: ".$e->getMessage()."\n");
+	}
+}
+config_project(NULL);
+
 $fatal_throws = false;
 
 lock_release('appointments');

@@ -21,7 +21,7 @@ function db_all_assoc($q) {
 	}
 	return $rows;
 }
-function db_single_field($q) { return 0; } // no subject_renames table
+function db_single_field($q) { return 0; } // no subject_renames or time_axes table
 function htmlenc($s) { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 function dereference($array, $key) { if (!array_key_exists($key, $array)) fatal("no $key"); return $array[$key]; }
 
@@ -29,7 +29,7 @@ $common = file_get_contents("$repo/common.php");
 preg_match('/function isodayname.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_teacher.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_group.*?\n}\n/s', $common, $m); eval($m[0]);
-foreach (array('time_axis_columns', 'time_axis_column_label', 'time_axis_breaks', 'time_axis_entries', 'subject_renames', 'subject_spelling', 'subject_base', 'group_subject_base', 'split_group', 'display_subject', 'stored_name_candidates') as $fn) { preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $common, $m); eval($m[0]); }
+foreach (array('time_axis_columns', 'time_axis_column_label', 'time_axis_breaks', 'time_axis_entries', 'project_time_axis', 'subject_renames', 'subject_spelling', 'subject_base', 'group_subject_base', 'split_group', 'display_subject', 'stored_name_candidates') as $fn) { preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $common, $m); eval($m[0]); }
 $a = strpos($common, '// which versions are shown in the basisrooster');
 $b = strpos($common, 'function master_query(');
 eval(substr($common, $a, $b - $a));
@@ -42,7 +42,7 @@ $a = strpos($index, "<?php\n\t// decide for every version");
 $b = strpos($index, "<?php if (\$bw == 'w') { ?>");
 $render = substr($index, $a, $b - $a);
 
-$week_id = 10; $rooster_version = 1;
+$week_id = 10; $rooster_version = 1; $sisy_id = 2;
 $link_tail = '&amp;bw='.$bw.'&amp;wk=">'; $link_tail_tail = '';
 $entity_name = '153'; $entity_type = 'LOKAAL'; $entity_multiple = 0;
 $empty_egrp_id = 1;
@@ -103,6 +103,8 @@ les(4, 6, '3a1', 'kora', array('f_subjects' => 'wi', 'f_s' => 'invalid'));
 les(4, 0, '', 'daal,nila,papv,wata,wilr,yumi,zwip', array('f_subjects' => 'Act', 'f_t' => sec('14:10'), 'f_dur' => 3600));
 les(4, 7, '3a1', 'kora', array('f_subjects' => 'wi', 'f_s' => 'invalid'));
 les(4, 0, '', 'pien', array('f_subjects' => 'Act', 'f_t' => sec('15:10'), 'f_dur' => 3600));
+// EMPTY=1: a week without lessons (the axis must still be there)
+if (getenv('EMPTY')) $data = array();
 // sort like master_query
 uasort($data, function ($a, $b) { return [$a['f_d'], $a['f_t'], $a['f_dur']] <=> [$b['f_d'], $b['f_t'], $b['f_dur']]; });
 ?>
