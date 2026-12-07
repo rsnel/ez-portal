@@ -693,7 +693,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 		if ($comment) $right .= '<span class="comment">'.str_replace(',', ',<wbr>', $comment).'</span>';
 
 		ob_start(); ?>
-<div class="les" data-zid="<?=$les['zid']?>">
+<div class="les<?=$right != '' ? ' met-rechts' : ''?>" data-zid="<?=$les['zid']?>">
 <div class="links">
 <?php		foreach ($lines as $l) { ?>
 <div class="regel"><?=$l?></div>

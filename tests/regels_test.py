@@ -44,7 +44,7 @@ with sync_playwright() as p:
             const has = first.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
             const lb = links.getBoundingClientRect(), cb = c.getBoundingClientRect();
             return {text: first.textContent.trim(), need, has, overlap: lb.right - cb.left,
-                cw: cb.width, cmin: Math.min(4.5*parseFloat(getComputedStyle(c).fontSize), 0.4*l.clientWidth),
+                cw: cb.width, cmin: Math.min(3*parseFloat(getComputedStyle(c).fontSize), 0.25*l.clientWidth),
                 lines: Math.round(c.querySelector('.comment') ? c.querySelector('.comment').getClientRects().length : 0)}; })''')
         check(len(com) > 0, '%s: %d lessons with a comment' % (entity, len(com)))
         check(all(e['overlap'] <= 0.5 for e in com), '%s: the comment never overlaps the lesson' % entity)
@@ -52,6 +52,15 @@ with sync_playwright() as p:
         check(not unfair, '%s: the lesson is only cut off when the comment is at its minimum%s' % (entity, ' (not: %s)' % unfair if unfair else ''))
         if entity == 'xxxx':
             check(any(e['lines'] > 1 for e in com), 'a comment runs over more than one line')
+            # 4h.ges2 with '(was brir,papv)' in a narrow lesson: the lesson must
+            # not get ... while it fits (it used to shrink by a fraction of a pixel)
+            for w in (118, 100, 90):
+                cut = pg.evaluate('''(w) => {
+                    const blk = [...document.querySelectorAll('#rooster .blok')].find(b => /ges2/i.test(b.textContent));
+                    blk.style.width = w + 'px';
+                    const first = blk.querySelector('.links .regel');
+                    return first.scrollWidth > first.clientWidth; }''', w)
+                check(not cut, '4h.ges2 with comment in %dpx: the lesson is not cut off' % w)
         if entity == 'xxxx':
             sample = [x['text'] for x in full if x['text'][1] in ('woll', 'snel')]
             check(len(sample) > 0 and sample[0][2] == '153', 'order: klas/vak, teacher, room %s' % (sample[:1],))
