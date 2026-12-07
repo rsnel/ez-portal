@@ -625,6 +625,8 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 
 	foreach ($data as $id => $les) {
 		if ($les['f_d'] < 1 || $les['f_d'] > 5) continue;
+		// subjects that are left out of the schedule (config HIDE_SUBJECTS)
+		if (subjects_hidden($les['f_subjects'])) continue;
 		if ($bw == 'b' && !$les['f_base_match']) continue;
 
 		$same_time = $les['s_id'] && $les['f_d'] == $les['s_d'] && $les['f_t'] == $les['s_t'];

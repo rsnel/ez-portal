@@ -31,6 +31,7 @@ $config_defaults = array(
 	'SUBJECTS_SPELLING' => '',
 	'TIME_AXIS_GROUPS' => '',
 	'TIME_AXIS_BREAKS' => '10:W,20:K,30:G',
+	'HIDE_SUBJECTS' => '',
 	'ROOMS_SECONDARY_BRANCHES' => 'true',
 	'APPOINTMENT_EXTRA_FIELDS' => 'changeDescription,timeChanged,locationChanged,teacherChanged,groupChanged,locations'
 );
@@ -942,6 +943,23 @@ function capitalize_subject($name) {
 function display_teacher($names) {
 	if (config('TEACHERS_UPPERCASE') != 'true') return $names;
 	return htmlenc(strtoupper(html_entity_decode($names, ENT_QUOTES, 'UTF-8')));
+}
+
+// is a lesson with these subjects (comma separated, as in Zermelo) left out
+// of the schedule? config HIDE_SUBJECTS is a comma separated list of subjects
+// (e.g. 'teamverg'), compared without case; a lesson is left out if all of its
+// subjects are in the list (a lesson without subjects is always shown)
+function subjects_hidden($subjects) {
+	static $hidden = NULL;
+	if ($hidden === NULL) {
+		$hidden = array();
+		foreach (explode(',', config('HIDE_SUBJECTS')) as $s)
+			if (trim($s) !== '') $hidden[strtolower(trim($s))] = true;
+	}
+	if (!count($hidden) || trim($subjects) === '') return false;
+	foreach (explode(',', $subjects) as $s)
+		if (!isset($hidden[strtolower(trim($s))])) return false;
+	return true;
 }
 
 // the columns of lesson period numbers in the time axis, from config

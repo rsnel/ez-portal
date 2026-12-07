@@ -8,6 +8,7 @@ function fatal($s) { throw new Exception($s); }
 function config($k) {
 	if ($k == 'TIME_AXIS_GROUPS') return getenv('AXIS') ? 'O=1,2,3|B=4,5,6' : '';
 	if ($k == 'TIME_AXIS_BREAKS') return '10:W,20:K,30:G';
+	if ($k == 'HIDE_SUBJECTS') return getenv('HIDE') !== false ? getenv('HIDE') : '';
 	return ($k == 'TEACHERS_UPPERCASE' || $k == 'GROUPS_UPPERCASE') ? (getenv('UPPER') ? 'true' : 'false') : ''; }
 // lessons of the whole week for the time axis (AXIS=1): OVC times, onderbouw
 // and bovenbouw differ between 9:50 and 13:20
@@ -29,7 +30,7 @@ $common = file_get_contents("$repo/common.php");
 preg_match('/function isodayname.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_teacher.*?\n}\n/s', $common, $m); eval($m[0]);
 preg_match('/function display_group.*?\n}\n/s', $common, $m); eval($m[0]);
-foreach (array('time_axis_columns', 'time_axis_column_label', 'time_axis_breaks', 'time_axis_entries', 'project_time_axis', 'subject_renames', 'subject_spelling', 'subject_base', 'group_subject_base', 'split_group', 'display_subject', 'stored_name_candidates') as $fn) { preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $common, $m); eval($m[0]); }
+foreach (array('time_axis_columns', 'time_axis_column_label', 'time_axis_breaks', 'time_axis_entries', 'project_time_axis', 'subject_renames', 'subject_spelling', 'subject_base', 'group_subject_base', 'split_group', 'display_subject', 'stored_name_candidates', 'subjects_hidden') as $fn) { preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $common, $m); eval($m[0]); }
 $a = strpos($common, '// which versions are shown in the basisrooster');
 $b = strpos($common, 'function master_query(');
 eval(substr($common, $a, $b - $a));
@@ -104,6 +105,8 @@ les(4, 6, '3a1', 'kora', array('f_subjects' => 'wi', 'f_s' => 'invalid'));
 les(4, 0, '', 'daal,nila,papv,wata,wilr,yumi,zwip', array('f_subjects' => 'Act', 'f_t' => sec('14:10'), 'f_dur' => 3600));
 les(4, 7, '3a1', 'kora', array('f_subjects' => 'wi', 'f_s' => 'invalid'));
 les(4, 0, '', 'pien', array('f_subjects' => 'Act', 'f_t' => sec('15:10'), 'f_dur' => 3600));
+// a team meeting (hidden with HIDE=teamverg)
+les(2, 10, '', 'boez,camp,snel', array('f_subjects' => 'teamverg', 'f_locations' => '106'));
 // EMPTY=1: a week without lessons (the axis must still be there)
 if (getenv('EMPTY')) $data = array();
 // sort like master_query
