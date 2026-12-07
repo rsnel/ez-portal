@@ -8,6 +8,7 @@
 
 require_once('common.php');
 require_once('html.php');
+require_once('clusters.php');
 
 $access_info = get_access_info();
 
@@ -225,6 +226,90 @@ function student_stamklassen($sisy_id) {
 	return array($map, 'geschat uit de lessen van week '.$week['year'].'-'.$week['week']);
 }
 
+// the clusterlijnen of every department of a project, inferred from the
+// schedule (see clusters.php): the base slots of every lesgroep from the
+// newest version of all weeks (normal and cancelled lessons, no extra ones),
+// the students from the newest synced week up to now;
+// returns array(department name => list of lines)
+function project_clusterlijnen($sisy_id) {
+	$rows = db_all_assoc(<<<EOQ
+		SELECT c.entity_name cat, g.entity_name grp, a.appointment_day d,
+			a.appointment_timeSlot u, TIME_TO_SEC(a.appointment_time) t,
+			COUNT(DISTINCT w.week_id) n
+		FROM weeks AS w
+		JOIN log AS l ON l.week_id = w.week_id
+		JOIN appointments AS a ON a.appointment_id = l.appointment_id
+		JOIN entities2egrps AS ge ON ge.egrp_id = a.groups_egrp_id
+		JOIN entities AS g ON g.entity_id = ge.entity_id AND g.entity_type = 'LESGROEP'
+		JOIN entity_zids AS gz ON gz.entity_id = g.entity_id AND gz.sisy_id = w.sisy_id
+		JOIN entities AS c ON c.entity_id = gz.parent_entity_id
+		WHERE w.sisy_id = ? AND l.rooster_version_deleted = 2147483647
+		AND l.appointment_state IN ('normal', 'cancelled') AND NOT l.appointment_new
+		AND a.appointment_day BETWEEN 1 AND 5
+		GROUP BY g.entity_id, a.appointment_day, a.appointment_timeSlot, a.appointment_time
+		EOQ, $sisy_id);
+	$weeks = db_all_assoc_rekey(<<<EOQ
+		SELECT g.entity_name, COUNT(DISTINCT w.week_id)
+		FROM weeks AS w
+		JOIN log AS l ON l.week_id = w.week_id
+		JOIN appointments AS a ON a.appointment_id = l.appointment_id
+		JOIN entities2egrps AS ge ON ge.egrp_id = a.groups_egrp_id
+		JOIN entities AS g ON g.entity_id = ge.entity_id AND g.entity_type = 'LESGROEP'
+		WHERE w.sisy_id = ? AND l.rooster_version_deleted = 2147483647
+		AND l.appointment_state IN ('normal', 'cancelled') AND NOT l.appointment_new
+		GROUP BY g.entity_id
+		EOQ, $sisy_id);
+
+	// slot keys sort by day, period, start time
+	$counts = array();
+	$cat_of = array();
+	foreach ($rows as $r) {
+		$key = sprintf('%d|%02d|%05d', $r['d'], $r['u'], $r['t']);
+		$counts[$r['grp']][$key] = $r['n'];
+		$cat_of[$r['grp']] = $r['cat'];
+	}
+
+	// students per lesgroep from the newest synced week up to now
+	$students = array();
+	$week = db_single_row(<<<EOQ
+		SELECT week_id FROM weeks
+		JOIN roosters USING (week_id)
+		WHERE sisy_id = ? AND rooster_ok = 1
+		AND year*100 + week <= YEAR(NOW())*100 + WEEK(NOW(), 3)
+		ORDER BY year DESC, week DESC
+		EOQ, $sisy_id);
+	if ($week) foreach (db_all_assoc(<<<EOQ
+		SELECT g.entity_name grp, st.entity_id student
+		FROM log AS l
+		JOIN appointments AS a ON a.appointment_id = l.appointment_id
+		JOIN entities2egrps AS ge ON ge.egrp_id = a.groups_egrp_id
+		JOIN entities AS g ON g.entity_id = ge.entity_id AND g.entity_type = 'LESGROEP'
+		JOIN participations AS p ON p.week_id = l.week_id
+			AND p.appointment_instance_zid = l.appointment_instance_zid
+			AND p.participations_version_deleted = 2147483647
+		JOIN entities2egrps AS st ON st.egrp_id = p.students_egrp_id
+		WHERE l.week_id = ? AND l.rooster_version_deleted = 2147483647
+		GROUP BY g.entity_id, st.entity_id
+		EOQ, $week['week_id']) as $r) $students[$r['grp']][] = $r['student'];
+
+	$by_cat = array();
+	foreach ($counts as $grp => $c)
+		$by_cat[$cat_of[$grp]][$grp] = cluster_base_slots($c, isset($weeks[$grp]) ? $weeks[$grp] : 0);
+	uksort($by_cat, 'strnatcasecmp');
+	$out = array();
+	foreach ($by_cat as $cat => $groups) {
+		$lines = cluster_lines($groups, $students);
+		if (count($lines)) $out[$cat] = $lines;
+	}
+	return $out;
+}
+
+// a slot key ('day|period|start') as it is shown: di5, or di 14:10 without period
+function slot_name($key) {
+	list($d, $u, $t) = explode('|', $key);
+	return isodayname((int)$d).((int)$u ? (int)$u : ' '.hhmm((int)$t));
+}
+
 function page_sisy($sisy_id) {
 	$sisy = get_sisy($sisy_id);
 	require_allowed($sisy);
@@ -325,7 +410,8 @@ function page_sisy($sisy_id) {
 <p><?=$sisy['sisy_school']?><?=$sisy['sisy_archived'] ? ', gearchiveerd' : ''?>.
 <a href="#weken">weken</a> &middot; <a href="#afdelingen">afdelingen en groepen</a> &middot;
 <a href="#docenten">docenten</a> &middot; <a href="#lokalen">lokalen</a> &middot;
-<a href="#vakken">vakken</a> &middot; <a href="#leerlingen">leerlingen</a> &middot;
+<a href="#vakken">vakken</a> &middot; <a href="#clusterlijnen">clusterlijnen</a> &middot;
+<a href="#leerlingen">leerlingen</a> &middot;
 <a href="#vakanties">vakanties</a></p>
 
 <h3 id="weken">Weken</h3>
@@ -378,6 +464,32 @@ function page_sisy($sisy_id) {
 
 <h3 id="vakken">Vakken (<?=count($subjects)?>)</h3>
 <p class="lijst"><?php foreach ($subjects as $v) echo(rlink($v['entity_name'], substr(display_subject($v['entity_name']), 1)).' '); ?></p>
+
+<h3 id="clusterlijnen">Clusterlijnen</h3>
+<p>Lesgroepen van een afdeling die tegelijk geroosterd zijn (een leerling volgt
+per lijn &eacute;&eacute;n vak). Zermelo geeft de clusterlijnen niet door; ze zijn
+afgeleid uit het rooster: de vaste lesmomenten van elke lesgroep (in minstens de
+helft van de weken), lesgroepen met grotendeels dezelfde momenten en (bijna) geen
+gemeenschappelijke leerlingen staan op een lijn. Tussen haakjes: momenten van een
+lesgroep buiten zijn lijn.</p>
+<?php	$clusterlijnen = project_clusterlijnen($sisy_id);
+	if (!count($clusterlijnen)) { ?>
+<p>Geen lesgroepen gevonden in de ingelezen weken.</p>
+<?php	} else { ?>
+<table class="info">
+<tr><th>afdeling</th><th>lijn</th><th>lesmomenten</th><th>lesgroepen</th></tr>
+<?php		foreach ($clusterlijnen as $cat => $lines) {
+			foreach ($lines as $i => $line) { ?>
+<tr><?php		if ($i == 0) { ?><td rowspan="<?=count($lines)?>"><?=glink($cat)?></td><?php } ?>
+<td><?=$i + 1?></td><td><?=implode(' ', array_map('slot_name', $line['slots']))?></td>
+<td><?php		$out = array();
+				foreach ($line['groups'] as $grp => $g) $out[] = glink($grp).(count($g['outside']) ?
+					' <span class="tiny">('.implode(' ', array_map('slot_name', $g['outside'])).')</span>' : '');
+				echo(implode(', ', $out)); ?></td></tr>
+<?php			}
+		} ?>
+</table>
+<?php	} ?>
 
 <h3 id="leerlingen">Leerlingen (<?=count($students)?>)</h3>
 <p>Stamklas: <?=$stamklas_source?>.</p>

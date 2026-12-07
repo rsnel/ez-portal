@@ -53,6 +53,20 @@ function db_all_assoc($q) {
 		array('appointment_state' => 'normal', 'appointment_new' => 0, 'appointment_changed' => 'time,teacher',
 		'appointment_instance_zid' => 78, 'appointment_zid' => 111, 'change_description' => NULL, 'appointment_day' => 3, 'start' => 59400, 'duration' => 3000, 'slot' => 0,
 		'groups' => '', 'subjects' => 'act', 'teachers' => 'kora,snel', 'locations' => ''));
+	// clusterlijnen: slots of lesgroepen in 4 weeks, and students
+	if (strpos($q, 'grp, a.appointment_day d')) {
+		$rows = array();
+		$plan = array('5V' => array('5v.wisb1' => array(array(1, 3), array(2, 5), array(4, 2)),
+			'5v.gs1' => array(array(1, 3), array(2, 5)), '5v.nat1' => array(array(1, 4), array(3, 1), array(5, 6)),
+			'5v.econ1' => array(array(1, 4), array(3, 1), array(5, 6))),
+			'4H' => array('4h.wisa1' => array(array(2, 2), array(3, 3)), '4h.ges1' => array(array(2, 2), array(3, 3), array(4, 0))));
+		foreach ($plan as $cat => $groups) foreach ($groups as $g => $slots) foreach ($slots as $sl)
+			$rows[] = array('cat' => $cat, 'grp' => $g, 'd' => $sl[0], 'u' => $sl[1], 't' => $sl[1] ? 30000 + 2400*$sl[1] : 51000, 'n' => 4);
+		return $rows;
+	}
+	if (strpos($q, 'st.entity_id student')) return array(
+		array('grp' => '5v.wisb1', 'student' => 1), array('grp' => '5v.gs1', 'student' => 2),
+		array('grp' => '5v.nat1', 'student' => 1), array('grp' => '5v.econ1', 'student' => 2));
 	if (strpos($q, 'first_yw')) { $now = 100*(int)date('o') + (int)date('W'); return array(
 		array('sisy_id' => 2, 'entity_id' => 20, 'entity_name' => '6V1', 'entity_type' => 'STAMKLAS', 'first_yw' => $now - 10, 'last_yw' => $now + 20, 'n_weeks' => 12, 'n_lessons' => 30, 'n_solo' => 30, 'subjects' => 'men'),
 		array('sisy_id' => 2, 'entity_id' => 21, 'entity_name' => '6V.wisB1', 'entity_type' => 'LESGROEP', 'first_yw' => $now - 10, 'last_yw' => $now - 3, 'n_weeks' => 7, 'n_lessons' => 28, 'n_solo' => 28, 'subjects' => 'wisB'),
@@ -75,6 +89,7 @@ function db_single_field($q) {
 	fwrite(STDERR, "unknown field: $q\n"); return NULL;
 }
 function db_all_assoc_rekey($q) {
+	if (strpos($q, "COUNT(DISTINCT w.week_id)\n")) return array('5v.wisb1' => 4, '5v.gs1' => 4, '5v.nat1' => 4, '5v.econ1' => 4, '4h.wisa1' => 4, '4h.ges1' => 4);
 	if (strpos($q, 'FROM estgrp2ppl')) return array(6 => '6V1');
 	if (strpos($q, 'GROUP BY entity_type')) return array('PERSOON' => 2000, 'LOKAAL' => 80);
 	return array(1 => 300, 2 => 5, 2147483647 => 295);
@@ -92,6 +107,7 @@ function db_single_row($q) {
 }
 $src = file_get_contents(dirname(__FILE__).'/../browse.php');
 $src = str_replace(array("require_once('common.php');", "require_once('html.php');"), '', $src);
+$src = str_replace("require_once('clusters.php');", "require_once('".dirname(__FILE__)."/../clusters.php');", $src);
 $src = substr($src, 0, strpos($src, "if (isset(\$_GET['sisy']))"));
 eval('?>'.$src);
 $page = $argv[1]; $GLOBALS['etype'] = isset($argv[2]) ? $argv[2] : 'CATEGORIE';
