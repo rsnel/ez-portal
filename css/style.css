@@ -240,6 +240,21 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 	font-weight: bold;
 	text-align: center;
 }
+/* the time span of a lesson period or break in the O/B columns */
+#rooster.tijden .tijdvak {
+	position: absolute;
+	box-sizing: border-box;
+	border: 1px solid #b0b0b0;
+	border-radius: 2px;
+	background-color: #f2f2f2;
+}
+#rooster.tijden .tijdvak.pauze {
+	border: 1px dotted #c0c0c0;
+	background-color: transparent;
+}
+#rooster.tijden .tijdlabel.uur {
+	z-index: 1;
+}
 #rooster.tijden .tijdlabel.uur.pauze {
 	font-weight: normal;
 	color: #808080;

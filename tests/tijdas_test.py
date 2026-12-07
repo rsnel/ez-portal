@@ -74,6 +74,22 @@ with sync_playwright() as p:
         if near: under[near[0]] += 1
         else: bad.append(l['text'])
     check(not bad and all(under.values()), 'period labels under O, B or / (%s)%s' % (under, ' bad: ' + str(bad) if bad else ''))
+    # every period/break label has a rectangle around it, from a time line to a time line
+    rects = pg.evaluate('''() => {
+        const axis = document.querySelector('#rooster .tijdas');
+        const vak = [...axis.querySelectorAll('.tijdvak')].map(v => v.getBoundingClientRect());
+        return [...axis.querySelectorAll('.tijdlabel.uur')].map(l => {
+            const range = document.createRange(); range.selectNodeContents(l);
+            const r = range.getBoundingClientRect(), x = (r.left + r.right)/2, y = (r.top + r.bottom)/2;
+            const around = vak.filter(v => v.left <= x && x <= v.right && v.top <= y && y <= v.bottom);
+            return {text: l.textContent, n: around.length,
+                top: around.length ? around[0].top : null, bottom: around.length ? around[0].bottom : null}; });
+    }''')
+    check(all(r['n'] == 1 for r in rects), 'every one of the %d labels is in exactly one rectangle' % len(rects))
+    tl = pos['lines']
+    ends_ok = all(r['top'] is not None and min(abs(r['top'] - y) for y in tl) < 0.6 and
+        min(abs(r['bottom'] + 1 - y) for y in tl) < 0.6 for r in rects)
+    check(ends_ok, 'the rectangles run from a time line to (1px before) a time line')
     mids = [(a + b)/2 for i, a in enumerate(pos['lines']) for b in pos['lines'][i+1:]]
     off = [l['text'] for l in pos['labels'] if min(abs(m - l['y']) for m in mids) > 0.8]
     check(not off, 'period labels halfway between two time lines' + (' (not: %s)' % off if off else ''))
