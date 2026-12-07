@@ -109,6 +109,10 @@ les(4, 0, '', 'pien', array('f_subjects' => 'Act', 'f_t' => sec('15:10'), 'f_dur
 $o = les(3, 10, '', 'beka,looy,papv,wilr,zwip', array('f_subjects' => 'verg', 'f_locations' => '236', 'f_s' => 'invalid', 'zid' => 90, 'f_azid' => 300));
 $n = les(3, 10, '', 'snel', array('f_subjects' => 'verg', 'f_locations' => '236', 'zid' => 90, 'f_azid' => 301));
 pair($o, $n);
+// a narrow changed lesson (thursday, next to other lessons) with a long comment
+$o = les(4, 7, '4h.ges2', 'brir,papv', array('f_s' => 'invalid', 'zid' => 91, 'f_azid' => 310, 'f_locations' => '234'));
+$n = les(4, 7, '4h.ges2', 'papv', array('zid' => 91, 'f_azid' => 311, 'f_locations' => '234'));
+pair($o, $n);
 // a team meeting (hidden with HIDE=teamverg)
 les(2, 10, '', 'boez,camp,snel', array('f_subjects' => 'teamverg', 'f_locations' => '106'));
 // EMPTY=1: a week without lessons (the axis must still be there)

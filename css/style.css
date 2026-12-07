@@ -329,10 +329,28 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 	text-overflow: ellipsis;
 	padding: 0px 2px;
 }
-/* comment (uitval, ...) and enrollment mark at the end of the first line */
+/* comment (uitval, was ...) and enrollment mark at the end of the first
+   line; the lesson itself has priority: when the line is too narrow the
+   comment shrinks first (flex-shrink 1000 against 1) and ends with ... */
+#rooster.tijden .les .regel.eerste {
+	display: flex;
+	align-items: baseline;
+	/* the small comment on the same baseline must not make the line higher */
+	height: 19px;
+}
+#rooster.tijden .les .regel.eerste .hoofd {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow-x: clip;
+	text-overflow: ellipsis;
+}
 #rooster.tijden .les .rechts {
-	float: right;
-	margin-left: 4px;
+	flex: 0 1000 auto;
+	min-width: 0;
+	margin-left: auto;
+	padding-left: 4px;
+	overflow-x: clip;
+	text-overflow: ellipsis;
 	/* small, but on the same line height, so the first line keeps 19px */
 	font-size: 11px;
 	line-height: 19px;
