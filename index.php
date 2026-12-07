@@ -776,11 +776,13 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 				$end = $span_end($c, $t);
 				for ($k = 1; $k < $span; $k++) $end = min($end, $span_end($c + $k, $t));
 				// a rectangle from the start to the end of the period or break
-				// (1px room around it, like the lessons), the label in the middle
+				// (1px room around it, like the lessons), the label in the middle;
+				// all rectangles are one column wide, a shared one is centered
+				// between its columns (under the '/')
 				$axis_html[] = '<div class="tijdvak'.(ctype_digit($u) ? '' : ' pauze').
 					'" style="top: '.px($t - $day_start).'px; height: '.(px($end - $t) - 1).
-					'px; left: calc(var(--tijd) + '.$c.' * var(--uur) + 1px); width: calc('.$span.
-					' * var(--uur) - 2px)"></div>';
+					'px; left: calc(var(--tijd) + '.($c + ($span - 1)/2).
+					' * var(--uur) + 1px); width: calc(var(--uur) - 2px)"></div>';
 				// breaks (K, G, W) look different from lesson periods
 				$axis_html[] = '<div class="tijdlabel uur'.(ctype_digit($u) ? '' : ' pauze').
 					'" style="top: '.px(($t + $end)/2 - $day_start).

@@ -86,6 +86,8 @@ with sync_playwright() as p:
                 top: around.length ? around[0].top : null, bottom: around.length ? around[0].bottom : null}; });
     }''')
     check(all(r['n'] == 1 for r in rects), 'every one of the %d labels is in exactly one rectangle' % len(rects))
+    widths = pg.evaluate('''() => [...document.querySelectorAll('#rooster .tijdvak')].map(v => v.getBoundingClientRect().width)''')
+    check(max(widths) - min(widths) < 0.01, 'all %d rectangles have the same width (%.2f-%.2fpx)' % (len(widths), min(widths), max(widths)))
     tl = pos['lines']
     ends_ok = all(r['top'] is not None and min(abs(r['top'] - y) for y in tl) < 0.6 and
         min(abs(r['bottom'] + 1 - y) for y in tl) < 0.6 for r in rects)
