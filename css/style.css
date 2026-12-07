@@ -329,31 +329,33 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 	text-overflow: ellipsis;
 	padding: 0px 2px;
 }
-/* comment (uitval, was ...) and enrollment mark at the end of the first
-   line; the lesson itself has priority: when the line is too narrow the
-   comment shrinks first (flex-shrink 1000 against 1) and ends with ... */
-#rooster.tijden .les .regel.eerste {
+/* the lines of the lesson on the left, the comment (uitval, was ...,
+   naar ...) and the enrollment mark in a column on the right over the
+   whole height, in small letters on as many lines as needed; the lesson
+   has priority: the comment column gives way first (it wraps), but keeps
+   at least 4.5em (or 40% of a very narrow lesson) */
+#rooster.tijden .les {
 	display: flex;
-	align-items: baseline;
-	/* the small comment on the same baseline must not make the line higher */
-	height: 19px;
+	align-items: flex-start;
+	height: 100%;
 }
-#rooster.tijden .les .regel.eerste .hoofd {
+#rooster.tijden .les .links {
 	flex: 0 1 auto;
 	min-width: 0;
-	overflow-x: clip;
-	text-overflow: ellipsis;
 }
 #rooster.tijden .les .rechts {
 	flex: 0 1000 auto;
-	min-width: 0;
+	min-width: min(4.5em, 40%);
 	margin-left: auto;
-	padding-left: 4px;
-	overflow-x: clip;
-	text-overflow: ellipsis;
-	/* small, but on the same line height, so the first line keeps 19px */
+	padding: 2px 2px 0px 4px;
 	font-size: 11px;
-	line-height: 19px;
+	line-height: 13px;
+	text-align: right;
+	overflow-wrap: break-word;
+	/* never higher than the lesson */
+	max-height: 100%;
+	box-sizing: border-box;
+	overflow: hidden;
 }
 #rooster.tijden .les .rechts .comment {
 	float: none;

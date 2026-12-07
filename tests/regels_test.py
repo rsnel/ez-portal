@@ -33,22 +33,25 @@ with sync_playwright() as p:
         check(len(full) > 5, '%s: %d of them have %d lines' % (entity, len(full), nlines))
         over = [x['text'] for x in full if x['overflow'] > 0]
         check(not over, '%s: %d lines fit in 40 minutes%s' % (entity, nlines, ' (not: %s)' % over[:2] if over else ''))
-        # first lines with a comment: the lesson keeps its room, the comment gives way
-        eerste = pg.evaluate('''() => [...document.querySelectorAll('#rooster .regel.eerste')].map(r => {
-            const h = r.querySelector('.hoofd'), c = r.querySelector('.rechts');
-            const range = document.createRange(); range.selectNodeContents(h);
+        # lessons with a comment column: the lesson keeps its room, the comment
+        # gives way (down to its minimum width) and runs over several lines
+        com = pg.evaluate('''() => [...document.querySelectorAll('#rooster .les')].filter(l => l.querySelector('.rechts')).map(l => {
+            const links = l.querySelector('.links'), c = l.querySelector('.rechts');
+            const first = links.querySelector('.regel');
+            const range = document.createRange(); range.selectNodeContents(first);
             const need = range.getBoundingClientRect().width;
-            const cs = getComputedStyle(r);
-            const room = r.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-            const hb = h.getBoundingClientRect(), cb = c.getBoundingClientRect();
-            return {text: h.textContent, need, room, hoofd: hb.width, overlap: hb.right - cb.left,
-                cut_comment: c.scrollWidth > c.clientWidth + 1}; })''')
-        check(len(eerste) > 0, '%s: %d first lines with a comment' % (entity, len(eerste)))
-        lesson_cut = [e['text'] for e in eerste if e['room'] >= e['need'] + 0.5 and e['hoofd'] < e['need'] - 0.5]
-        check(not lesson_cut, '%s: the lesson is not cut off while it fits%s' % (entity, ' (cut: %s)' % lesson_cut if lesson_cut else ''))
-        check(all(e['overlap'] <= 0.5 for e in eerste), '%s: the comment never overlaps the lesson' % entity)
+            const cs = getComputedStyle(first);
+            const has = first.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+            const lb = links.getBoundingClientRect(), cb = c.getBoundingClientRect();
+            return {text: first.textContent.trim(), need, has, overlap: lb.right - cb.left,
+                cw: cb.width, cmin: Math.min(4.5*parseFloat(getComputedStyle(c).fontSize), 0.4*l.clientWidth),
+                lines: Math.round(c.querySelector('.comment') ? c.querySelector('.comment').getClientRects().length : 0)}; })''')
+        check(len(com) > 0, '%s: %d lessons with a comment' % (entity, len(com)))
+        check(all(e['overlap'] <= 0.5 for e in com), '%s: the comment never overlaps the lesson' % entity)
+        unfair = [e['text'] for e in com if e['has'] < e['need'] - 0.5 and e['cw'] > e['cmin'] + 1.5]
+        check(not unfair, '%s: the lesson is only cut off when the comment is at its minimum%s' % (entity, ' (not: %s)' % unfair if unfair else ''))
         if entity == 'xxxx':
-            check(any(e['cut_comment'] for e in eerste), 'a comment that does not fit is cut off (shrinks first)')
+            check(any(e['lines'] > 1 for e in com), 'a comment runs over more than one line')
         if entity == 'xxxx':
             sample = [x['text'] for x in full if x['text'][1] in ('woll', 'snel')]
             check(len(sample) > 0 and sample[0][2] == '153', 'order: klas/vak, teacher, room %s' % (sample[:1],))

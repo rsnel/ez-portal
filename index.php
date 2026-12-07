@@ -689,17 +689,18 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 				$right .= '<span class="mark uitgeschreven"></span>';
 			else $right .= '<span class="mark ingeschreven"></span>';
 		}
-		if ($comment) $right .= '<span class="comment">'.$comment.'</span>';
-		if (!count($lines)) $lines[] = '';
-		// the first line is the lesson itself, then the comment; when it does
-		// not fit, the comment gives way first (see .regel.eerste in the CSS)
-		$first = ($right != '');
-		if ($first) $lines[0] = '<span class="hoofd">'.$lines[0].'</span><span class="rechts">'.$right.'</span>';
+		// the comment may run over several lines: it may break after a comma
+		if ($comment) $right .= '<span class="comment">'.str_replace(',', ',<wbr>', $comment).'</span>';
 
 		ob_start(); ?>
 <div class="les" data-zid="<?=$les['zid']?>">
-<?php		foreach ($lines as $i => $l) { ?>
-<div class="regel<?=($i == 0 && $first) ? ' eerste' : ''?>"><?=$l?></div>
+<div class="links">
+<?php		foreach ($lines as $l) { ?>
+<div class="regel"><?=$l?></div>
+<?php		} ?>
+</div>
+<?php		if ($right != '') { ?>
+<div class="rechts"><?=$right?></div>
 <?php		} ?>
 <div class="clear"></div></div>
 <?php		$blocks[$les['f_d']][] = array(
