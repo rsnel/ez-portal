@@ -21,17 +21,45 @@ echo('updating appointments in '.count($weeks)." weeks\n");
 $fatal_throws = true;
 $failed = array();
 
+// not every employee may see the schedules of the whole school: the portal
+// answers 403 ('U heeft niet voldoende rechten om te zoeken op ... start');
+// then the week is tried again with the token of another employee; if that
+// works, the refused token is marked access_limited, so that it is not used
+// anymore; if all tokens are refused, nothing is marked (then it is not the
+// token) and the week fails
 foreach ($weeks as $week) {
-	try {
-		db_begin();
-		update_appointments_in_week($week);
-		db_commit();
-	} catch (Throwable $e) {
-		db_rollback();
-		$failed[] = $week['week_id'];
-		echo("ERROR in week {$week['year']}-{$week['week']} (week_id={$week['week_id']}): ".
-			$e->getMessage()."\n");
-		if (!($e instanceof FatalError)) echo($e->getTraceAsString()."\n");
+	$refused = array();	// access_id => name, refused in this week
+	while (true) {
+		try {
+			db_begin();
+			update_appointments_in_week($week);
+			db_commit();
+			foreach ($refused as $id => $name) {
+				echo("token of $name (access_id=$id) has insufficient rights, ".
+					"marking it access_limited\n");
+				db_exec('UPDATE access SET access_limited = 1 WHERE access_id = ?', $id);
+			}
+			break;
+		} catch (Throwable $e) {
+			db_rollback();
+			if ($e instanceof FatalError && strpos($e->getMessage(), 'HTTP code 403') !== false &&
+					count($refused) < 5) {
+				$refused[$current_access_id] = $current_access_name;
+				echo("week {$week['year']}-{$week['week']}: token of $current_access_name ".
+					"(access_id=$current_access_id) refused (403), trying another token\n");
+				try {
+					set_employee_token(array_keys($refused));
+					continue;
+				} catch (Throwable $e2) {
+					echo("no other token available\n");
+				}
+			}
+			$failed[] = $week['week_id'];
+			echo("ERROR in week {$week['year']}-{$week['week']} (week_id={$week['week_id']}): ".
+				$e->getMessage()."\n");
+			if (!($e instanceof FatalError)) echo($e->getTraceAsString()."\n");
+			break;
+		}
 	}
 }
 

@@ -200,14 +200,20 @@ function remove_access_token_cookie() {
 
 // use the token of an employee to talk to the portal, try the candidates
 // in random order, a token that is refused by the portal is marked as expired
-function set_employee_token() {
+// $exclude: access_ids that must not be used (refused during this run);
+// returns the access_id of the token that is used, also in $current_access_id
+$current_access_id = NULL;
+$current_access_name = NULL;
+
+function set_employee_token($exclude = array()) {
+	$not = count($exclude) ? ' AND access_id NOT IN ('.implode(',', array_map('intval', $exclude)).')' : '';
 	$candidates = db_all_assoc(<<<EOQ
 		SELECT access_id, access_token, entity_name
 		FROM users
 		JOIN access USING (entity_id)
 		JOIN entities USING (entity_id)
 		WHERE TIMESTAMPDIFF(HOUR, NOW(), access_expires) >= 1
-		AND isEmployee = 1 AND access_limited = 0
+		AND isEmployee = 1 AND access_limited = 0$not
 		EOQ);
 
 	shuffle($candidates);
@@ -238,7 +244,9 @@ function set_employee_token() {
 			EOQ, dereference($tokeninfo, 'expires'), $candidate['access_id']);
 
 		echo("using token of {$candidate['entity_name']} (access_id={$candidate['access_id']})\n");
-		return;
+		$GLOBALS['current_access_id'] = $candidate['access_id'];
+		$GLOBALS['current_access_name'] = $candidate['entity_name'];
+		return $candidate['access_id'];
 	}
 
 	fatal("no user available with sufficient permissions to do anything meaningful");
