@@ -322,7 +322,10 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 #rooster.tijden .les .regel {
 	line-height: 19px;
 	white-space: nowrap;
-	overflow: hidden;
+	/* cut off only at the right (with ...), not at the bottom: the
+	   descenders (g, p) may stick out below the line */
+	overflow-x: clip;
+	overflow-y: visible;
 	text-overflow: ellipsis;
 	padding: 0px 2px;
 }
