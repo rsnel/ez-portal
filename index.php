@@ -418,11 +418,14 @@ $data = db_build_assoc_rekey($data);
 
 cont:
 
-// the lesgroepen of one or more students (in the basisgroepen coupled to the
-// week) as links; with more students one line per student
+// per student (also when there is only one) a line with the vakken/lesgroepen
+// of the student (in the basisgroepen coupled to the week) as links, and the
+// subjects the student has in stamklasverband (courses of the stamklas,
+// only with the real groups from Zermelo), linking to the stamklas
 function student_groups_html($entity_ids, $estgrps_id, $multiple) {
 	if (!$estgrps_id) return '';
-	$rows = db_all_assoc(<<<EOQ
+	$lines = array();
+	foreach (db_all_assoc(<<<EOQ
 		SELECT s.entity_name student,
 			GROUP_CONCAT(DISTINCT g.entity_name ORDER BY g.entity_name) grps
 		FROM estgrp2ppl AS ep
@@ -431,16 +434,35 @@ function student_groups_html($entity_ids, $estgrps_id, $multiple) {
 		JOIN entities AS s ON s.entity_id = e2e.entity_id
 		WHERE ep.estgrps_id = ? AND e2e.entity_id IN ( $entity_ids )
 		GROUP BY s.entity_id
-		ORDER BY s.entity_name
-		EOQ, $estgrps_id);
-	if (!count($rows)) return '';
-	$out = '';
-	foreach ($rows as $r) {
-		$links = implode(', ', array_map(function ($g) {
+		EOQ, $estgrps_id) as $r)
+		$lines[$r['student']][] = 'vakken/lesgroepen: '.implode(', ', array_map(function ($g) {
 			return make_link($g, display_group($g)); }, explode(',', $r['grps'])));
-		$out .= '<div class="lesgroepen">'.($multiple ? make_link($r['student']).': ' : 'lesgroepen: ').
-			$links.'</div>';
-	}
+
+	if (course_versions_exist()) foreach (db_all_assoc(<<<EOQ
+		SELECT s.entity_name student, g.entity_name stamklas,
+			GROUP_CONCAT(DISTINCT c.subject_code ORDER BY c.subject_code) subjects
+		FROM estgrps AS e
+		JOIN course_versions AS cv ON cv.cversion_id = e.cversion_id
+		JOIN courses AS c ON c.sisy_id = cv.sisy_id AND c.subject_code != ''
+		JOIN entities AS g ON g.entity_id = c.entity_id AND g.entity_type = 'STAMKLAS'
+		JOIN course_members AS m ON m.course_id = c.course_id
+			AND m.member_role = 'student' AND m.involvement != 'exemption'
+			AND m.member_version_created <= e.cversion_id
+			AND m.member_version_deleted > e.cversion_id
+		JOIN entities AS s ON s.entity_id = m.entity_id
+		WHERE e.estgrps_id = ? AND m.entity_id IN ( $entity_ids )
+		GROUP BY m.entity_id, g.entity_id
+		ORDER BY g.entity_name
+		EOQ, $estgrps_id) as $r)
+		$lines[$r['student']][] = 'in stamklas '.display_group($r['stamklas']).': '.
+			implode(', ', array_map(function ($v) use ($r) {
+				return make_link($r['stamklas'], display_subject(htmlenc($v))); },
+				explode(',', $r['subjects'])));
+
+	ksort($lines);
+	$out = '';
+	foreach ($lines as $student => $parts)
+		$out .= '<div class="lesgroepen">'.make_link($student).': '.implode(' &middot; ', $parts).'</div>';
 	return $out;
 }
 
