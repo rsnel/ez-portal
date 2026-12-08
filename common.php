@@ -2410,7 +2410,6 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 		EOQ);
 
 	//print_r($groupsstudents);
-	echo(count($groupsstudents)."\n");
 	// now link this information to all appointments in rooster_id 
 
 	$empty_egrp_id = db_get_id('egrp_id', 'egrps', 'egrp', '');
