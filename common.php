@@ -866,8 +866,18 @@ function master_query($entity_ids, $kind, $rooster_version,
 		EOQ);
 }
 
-function lln_query($entity_ids, $rooster_version, $participations_version, $week_id) {
-	return db_single_field(<<<EOQ
+// the students of groups in a week: those in the participations of the
+// week, and those in the basisgroepen coupled to the week (the real groups
+// from Zermelo, or the estimated ones), so that a group schedule also works
+// when the participations are missing
+function lln_query($entity_ids, $rooster_version, $participations_version, $week_id, $estgrps_id = NULL) {
+	$base = $estgrps_id ? db_single_field(<<<EOQ
+		SELECT GROUP_CONCAT(DISTINCT e2e.entity_id)
+		FROM estgrp2ppl AS ep
+		JOIN entities2egrps AS e2e ON e2e.egrp_id = ep.egrp_id
+		WHERE ep.estgrps_id = ? AND ep.entity_id IN ( $entity_ids )
+		EOQ, $estgrps_id) : '';
+	$week = db_single_field(<<<EOQ
 		SELECT GROUP_CONCAT(DISTINCT log2students.entity_id)
 		FROM log
 		JOIN appointments USING (appointment_id)
@@ -886,6 +896,8 @@ function lln_query($entity_ids, $rooster_version, $participations_version, $week
 		AND rooster_version_deleted > $rooster_version
 		AND rooster_version_created <= $rooster_version AND week_id = $week_id
 		EOQ);
+	$ids = array_unique(array_filter(array_merge(explode(',', (string)$base), explode(',', (string)$week))));
+	return implode(',', $ids);
 }
 
 // warn when there are doubly named things

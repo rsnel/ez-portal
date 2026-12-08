@@ -34,7 +34,7 @@ $current_year = date('o', $offset);
 $weeks = db_all_assoc_rekey(<<<EOQ
 SELECT week_id, year, week, sisy_id, sisy_school, sisy_project,
 	UNIX_TIMESTAMP(monday_timestamp) monday_unix_timestamp, WKTM(week_last_sync) last_sync,
-	studentCanViewOwnSchedule, studentCanViewProjectSchedules,
+	studentCanViewOwnSchedule, studentCanViewProjectSchedules, studentCanViewProjectNames,
 	employeeCanViewOwnSchedule, employeeCanViewProjectSchedules
 FROM weeks
 JOIN (
@@ -314,7 +314,7 @@ switch ($entity_type) {
 case 'LESGROEP':
 case 'STAMKLAS':
 	$lln_entity_ids = lln_query($entity_id, $rooster_version,
-		$participations_version, $week_id);
+		$participations_version, $week_id, $estgrps_id);
 	// no students: show nothing (master_query without ids shows everything)
 	if (!$lln_entity_ids) $lln_entity_ids = '0';
 	$data = master_query($lln_entity_ids, 'students', $rooster_version,
@@ -364,7 +364,14 @@ case 'PERSOON':
 		$data = master_query($entity_id, 'students', $rooster_version,
 			$participations_version, $week_id, $estgrps_id);
 		if ($entity_multiple) $type = 'leerlingen '.$entity_name;
-		else $type = 'leerling '.$entity_name;
+		else {
+			$type = 'leerling '.$entity_name;
+			// the name, for those who may see names in this project
+			$full = implode(' ', array_filter(array($isWhat['firstName'],
+				$isWhat['prefix'], $isWhat['lastName']), 'strlen'));
+			if ($full != '' && canViewProjectNames($access_info, $weeks[$week_id]))
+				$type .= ' ('.$full.')';
+		}
 		if (!$estgrps_id) {
 			$type .= ' <span class="unknown">door nog ontbrekende informatie kunnen '.
 				'uitgevallen en vrijgestelde lessen ontbreken</span>';
