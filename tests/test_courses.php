@@ -2,7 +2,7 @@
 <?php
 // run with: php tests/test_courses.php
 $src = file_get_contents(dirname(__FILE__).'/../courses.php');
-foreach (array('course_members_of', 'mask_names', 'course_members_diff') as $fn) {
+foreach (array('course_members_of', 'course_members_walk', 'structure_of', 'mask_names', 'course_members_diff') as $fn) {
 	if (!preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $src, $m)) die("$fn not found\n");
 	eval($m[0]);
 }
@@ -36,6 +36,11 @@ check(course_members_of(array(array('userCode' => 'kora', 'involvement' => 'regu
 check(course_members_of(NULL), array(), 'no list');
 check(mask_names(array('a' => array(array('fullName' => 'Jan', 'userCode' => '1')))),
 	array('a' => array(array('fullName' => '***', 'userCode' => '1'))), 'names masked for --dump');
+// other structures: a member object one level deeper, a plain status
+check(course_members_of(array(array('student' => array('userCode' => '555', 'involvement' => 'mandatory'), 'status' => 2000))),
+	array(array('code' => '555', 'involvement' => 'mandatory', 'relations' => '', 'status' => 2000)), 'member one level deeper');
+check(structure_of(array('id' => 1, 'students' => array(array('userCode' => 'x')))),
+	array('id' => 'integer', 'students' => array('list(1)' => array('userCode' => 'string'))), 'structure without data');
 // versions: what ends and what starts
 $current = array('1|10|student' => array(101, 'mandatory||2000'),
 	'1|11|student' => array(102, 'mandatory||2000'),

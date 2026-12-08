@@ -44,20 +44,45 @@ function course_members_of($list) {
 		$status = NULL;
 		if (isset($entry['status'])) {
 			$st = $entry['status'];
-			if (isset($st['code'])) $status = (int)$st['code'];
+			if (is_scalar($st)) $status = (int)$st;
+			else if (isset($st['code'])) $status = (int)$st['code'];
 			else if (isset($st[0]['code'])) $status = (int)$st[0]['code'];
 		}
-		$parts = isset($entry['participations']) && is_array($entry['participations']) ?
-			$entry['participations'] : array($entry);
-		foreach ($parts as $p) {
-			if (!is_array($p) || !isset($p['userCode']) || $p['userCode'] === '') continue;
-			$out[] = array('code' => $p['userCode'],
-				'involvement' => isset($p['involvement']) ? (string)$p['involvement'] : '',
-				'relations' => isset($p['relations']) ? (is_array($p['relations']) ?
-					implode(',', $p['relations']) : (string)$p['relations']) : '',
-				'status' => $status);
-		}
+		course_members_walk($entry, $status, $out, 0);
 	}
+	return $out;
+}
+
+// find the members in an entry: every array with a user code (userCode,
+// or user/code/studentCode/employeeCode next to other member fields), at
+// any depth, so that small differences in the structure don't lose them
+function course_members_walk($a, $status, &$out, $depth) {
+	if (!is_array($a) || $depth > 4) return;
+	$code = NULL;
+	foreach (array('userCode', 'studentCode', 'employeeCode', 'user') as $k)
+		if (isset($a[$k]) && is_scalar($a[$k]) && $a[$k] !== '') { $code = (string)$a[$k]; break; }
+	if ($code !== NULL) {
+		$out[] = array('code' => $code,
+			'involvement' => isset($a['involvement']) && is_scalar($a['involvement']) ? (string)$a['involvement'] : '',
+			'relations' => isset($a['relations']) ? (is_array($a['relations']) ?
+				implode(',', $a['relations']) : (string)$a['relations']) : '',
+			'status' => $status);
+		return;
+	}
+	foreach ($a as $k => $v) if ($k !== 'status' && is_array($v))
+		course_members_walk($v, $status, $out, $depth + 1);
+}
+
+// the structure of a value without the data (for a diagnosis): keys and
+// types, lists shown by their first element
+function structure_of($v, $depth = 0) {
+	if (!is_array($v)) return gettype($v);
+	if ($depth > 5) return '...';
+	if (!count($v)) return '[]';
+	if (array_keys($v) === range(0, count($v) - 1))
+		return array('list('.count($v).')' => structure_of($v[0], $depth + 1));
+	$out = array();
+	foreach ($v as $k => $x) $out[$k] = structure_of($x, $depth + 1);
 	return $out;
 }
 
@@ -147,7 +172,7 @@ foreach ($sisys as $sisy) {
 			if (!isset($course[$k]) || $course[$k] === NULL) $course[$k] = '';
 		$entity_id = course_group_entity($course);
 		if ($entity_id) $matched++;
-		else $unmatched[] = $course['groupName'];
+		else $unmatched[] = $course['groupName'] === '' ? '(zonder naam)' : $course['groupName'];
 		db_exec(<<<EOQ
 			INSERT INTO courses ( sisy_id, course_zid, group_name, subject_code, subject_name,
 				year_of_education, department_code, branch_code, entity_id, course_seen )
@@ -185,6 +210,21 @@ foreach ($sisys as $sisy) {
 		$current["{$r['course_id']}|{$r['entity_id']}|{$r['member_role']}"] =
 			array($r['course_member_id'], $r['involvement'].'|'.$r['relations'].'|'.$r['status_code']);
 
+	// courses but no members at all: the structure is not what we expect,
+	// show it (without data) and don't touch the stored memberships
+	if (count($data) && !count($desired)) {
+		db_rollback();
+		$with = NULL;
+		foreach ($data as $c) if ((isset($c['students']) && $c['students']) ||
+			(isset($c['teachers']) && $c['teachers'])) { $with = $c; break; }
+		echo("ERROR {$sisy['sisy_project']} (sisy_zid={$sisy['sisy_zid']}): ".count($data).
+			" courses but no members found; structure of ".($with ? 'a course with members' :
+			'the first course (no course has students or teachers)').":\n".
+			json_encode(structure_of($with ? $with : $data[0]), JSON_PRETTY_PRINT)."\n");
+		if ($with) $failed++;
+		continue;
+	}
+
 	list($end, $start) = course_members_diff($current, $desired);
 	$cversion_id = NULL;
 	if (count($end) || count($start)) {
@@ -212,7 +252,7 @@ foreach ($sisys as $sisy) {
 
 	echo("{$sisy['sisy_project']} (sisy_zid={$sisy['sisy_zid']}): ".count($data)." courses, ".
 		"$matched coupled to a group, ".count($desired)." memberships".
-		(count($unmatched) ? '; not found as group: '.implode(', ', array_slice($unmatched, 0, 15)).
+		(count($unmatched) ? '; not found as group: '.implode(', ', array_slice(array_unique($unmatched), 0, 15)).
 			(count($unmatched) > 15 ? ', ...' : '') : '')."\n");
 	if ($cversion_id) {
 		echo('  new version v'.course_version_number($cversion_id).': '.count($start).' new, '.
