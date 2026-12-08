@@ -43,3 +43,17 @@ only a basisrooster, and couples the best estimate to every new schedule
 version. To look at that or redo it by hand: `./estgrps.php list`,
 `show ESTGRPS_ID`, `make WEEK_ID [--force]`, `couple [WEEK_ID]` and
 `delete ESTGRPS_ID` (see the comment at the top of `estgrps.php`).
+
+## Real groups from Zermelo (partner token)
+
+With a partner token that may read `courses`, `courses.php` fetches the
+real lesgroepen with their students and teachers (tables `courses` and
+`course_members`, migration `sql/migrations/2026-12-08-courses.sql`). The
+info pages then use them for stamklassen, group members and clusterlijnen
+instead of estimates. Exchange the authcode once and store the token:
+
+    curl -sS -X POST "https://ovc.zportal.nl/api/oauth/token?code=AUTHCODE"
+    ./setconfig.php PARTNER_TOKEN 'the access_token'
+    ./courses.php --dump     # the structure of one course (names masked)
+    ./courses.php            # fetch and store; in cron e.g. daily:
+    # 17 5 * * *  cd /var/www/ez-portal && chronic ./courses.php --nowait

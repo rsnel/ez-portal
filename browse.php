@@ -159,7 +159,52 @@ function page_overview() {
 //   made from a complete week with a basisrooster
 // - otherwise from the newest synced week: the stamklas that occurs most
 //   often in the lessons that the student takes part in
+// are there real groups from Zermelo (courses.php) for this project? returns
+// the time of the last run that saw them, or NULL
+function courses_seen($sisy_id) {
+	static $cache = array();
+	if (array_key_exists($sisy_id, $cache)) return $cache[$sisy_id];
+	$has = db_single_field(<<<EOQ
+		SELECT COUNT(*) FROM information_schema.tables
+		WHERE table_schema = DATABASE() AND table_name = 'course_members'
+		EOQ);
+	return $cache[$sisy_id] = $has ? db_single_field(
+		'SELECT WKTM(MAX(course_seen)) FROM courses WHERE sisy_id = ?', $sisy_id) : NULL;
+}
+
+// the current students of every group from courses (not those with an
+// exemption): array(group entity name => array(student entity_id, ...))
+function course_group_students($sisy_id, $types = array('LESGROEP', 'STAMKLAS')) {
+	$out = array();
+	if (!courses_seen($sisy_id)) return $out;
+	foreach (db_all_assoc(<<<EOQ
+		SELECT g.entity_name grp, m.entity_id student
+		FROM courses AS c
+		JOIN course_members AS m ON m.course_id = c.course_id
+			AND m.member_last_seen = c.course_seen AND m.member_role = 'student'
+		JOIN entities AS g ON g.entity_id = c.entity_id
+		WHERE c.sisy_id = ? AND m.involvement != 'exemption'
+		AND c.course_seen = ( SELECT MAX(course_seen) FROM courses WHERE sisy_id = ? )
+		AND FIND_IN_SET(g.entity_type, ?)
+		EOQ, $sisy_id, $sisy_id, implode(',', $types)) as $r)
+		$out[$r['grp']][] = $r['student'];
+	return $out;
+}
+
 function student_stamklassen($sisy_id) {
+	// the real stamklassen from Zermelo, if they are there
+	if (courses_seen($sisy_id)) {
+		$map = array();
+		foreach (course_group_students($sisy_id, array('STAMKLAS')) as $grp => $students)
+			foreach ($students as $s) $map[$s][] = $grp;
+		if (count($map)) {
+			foreach ($map as &$groups) {
+				sort($groups);
+				$groups = implode(',', array_unique($groups));
+			}
+			return array($map, 'uit Zermelo (lesgroepen), bijgewerkt '.courses_seen($sisy_id));
+		}
+	}
 	$estgrps_id = db_single_field(<<<EOQ
 		SELECT MAX(estgrps_id)
 		FROM estgrps
@@ -269,9 +314,10 @@ function project_clusterlijnen($sisy_id) {
 		$cat_of[$r['grp']] = $r['cat'];
 	}
 
-	// students per lesgroep from the newest synced week up to now
-	$students = array();
-	$week = db_single_row(<<<EOQ
+	// students per lesgroep: the real groups from Zermelo, otherwise from
+	// the newest synced week up to now
+	$students = course_group_students($sisy_id, array('LESGROEP'));
+	$week = count($students) ? NULL : db_single_row(<<<EOQ
 		SELECT week_id FROM weeks
 		JOIN roosters USING (week_id)
 		WHERE sisy_id = ? AND rooster_ok = 1
@@ -747,6 +793,79 @@ function show_groups_history($rows, $allowed, $as) {
 <?php	}
 }
 
+// the real groups from Zermelo: for a person the courses (lesgroepen) of which
+// he/she is a member, for a group its students and teachers; per project
+function show_course_memberships($entity_id, $entity, $allowed, $names) {
+	$sisy_ids = array();
+	foreach ($allowed as $z) if (courses_seen($z['sisy_id'])) $sisy_ids[$z['sisy_id']] = $z;
+	if (!count($sisy_ids)) return;
+	$in = implode(',', array_keys($sisy_ids));
+
+	if ($entity['entity_type'] == 'PERSOON') {
+		$rows = db_all_assoc(<<<EOQ
+			SELECT c.sisy_id, c.group_name, c.subject_code, c.subject_name, c.year_of_education,
+				g.entity_name, m.member_role, m.involvement, m.relations,
+				( SELECT GROUP_CONCAT(t.entity_name ORDER BY t.entity_name)
+					FROM course_members AS tm JOIN entities AS t ON t.entity_id = tm.entity_id
+					WHERE tm.course_id = c.course_id AND tm.member_role = 'teacher'
+					AND tm.member_last_seen = c.course_seen ) teachers
+			FROM course_members AS m
+			JOIN courses AS c ON c.course_id = m.course_id AND m.member_last_seen = c.course_seen
+			LEFT JOIN entities AS g ON g.entity_id = c.entity_id
+			WHERE m.entity_id = ? AND c.sisy_id IN ( $in )
+			ORDER BY c.sisy_id DESC, c.group_name
+			EOQ, $entity_id);
+		if (!count($rows)) return; ?>
+<h3>Groepen volgens Zermelo</h3>
+<table class="info">
+<tr><th>jaar</th><th>groep</th><th>vak</th><th>als</th><th>docenten</th></tr>
+<?php		foreach ($rows as $r) {
+			$role = ($r['member_role'] == 'teacher') ? 'docent' : 'leerling';
+			if ($r['involvement'] != '' && $r['involvement'] != 'mandatory' && $r['involvement'] != 'regular')
+				$role .= ' ('.htmlenc($r['involvement']).')';
+			if ($r['relations'] != '') $role .= ', '.htmlenc($r['relations']); ?>
+<tr><td><?=$sisy_ids[$r['sisy_id']]['sisy_year']?></td>
+<td><?=$r['entity_name'] ? glink($r['entity_name']) : htmlenc($r['group_name'])?></td>
+<td><?=display_subject(htmlenc($r['subject_code']))?> <span class="tiny"><?=htmlenc($r['subject_name'])?></span></td>
+<td><?=$role?></td><td><?=rlinks((string)$r['teachers'], '', 'display_teacher')?></td></tr>
+<?php		} ?>
+</table>
+<?php		return;
+	}
+
+	if (!in_array($entity['entity_type'], array('LESGROEP', 'STAMKLAS'))) return;
+	$rows = db_all_assoc(<<<EOQ
+		SELECT c.sisy_id, c.subject_code, c.subject_name, m.member_role, m.involvement,
+			m.relations, p.entity_id, p.entity_name, u.firstName, u.prefix, u.lastName
+		FROM courses AS c
+		JOIN course_members AS m ON m.course_id = c.course_id AND m.member_last_seen = c.course_seen
+		JOIN entities AS p ON p.entity_id = m.entity_id
+		LEFT JOIN users AS u ON u.entity_id = m.entity_id
+		WHERE c.entity_id = ? AND c.sisy_id IN ( $in )
+		ORDER BY c.sisy_id DESC, m.member_role DESC, p.entity_name
+		EOQ, $entity_id);
+	if (!count($rows)) return;
+	$by = array();
+	foreach ($rows as $r) $by[$r['sisy_id']][$r['member_role']][$r['entity_id']] = $r; ?>
+<h3>Leden volgens Zermelo</h3>
+<?php	foreach ($by as $sisy_id => $roles) { ?>
+<p><?=$sisy_ids[$sisy_id]['sisy_year']?>: <?=count(isset($roles['student']) ? $roles['student'] : array())?> leerlingen,
+docenten: <?=implode(', ', array_map(function ($t) { return rlink($t['entity_name'], display_teacher($t['entity_name'])); },
+	isset($roles['teacher']) ? $roles['teacher'] : array()))?>.</p>
+<?php		if (isset($roles['student'])) { ?>
+<details><summary>toon leerlingen</summary>
+<table class="info">
+<tr><th>leerlingnummer</th><?=$names ? '<th>naam</th>' : ''?><th>deelname</th></tr>
+<?php			foreach ($roles['student'] as $s) { ?>
+<tr><td><?=rlink($s['entity_name'])?></td><?=$names ? '<td>'.full_name($s).'</td>' : ''?>
+<td><?=htmlenc($s['involvement'])?></td></tr>
+<?php			} ?>
+</table>
+</details>
+<?php		}
+	}
+}
+
 function page_entity($entity_id) {
 	global $access_info;
 	$entity = db_single_row('SELECT * FROM entities WHERE entity_id = ?', $entity_id);
@@ -821,8 +940,10 @@ function page_entity($entity_id) {
 <h3>Geeft les aan</h3>
 <?php		show_groups_history(entity_groups_history($entity_id, 'teacher'), $allowed, 'teacher');
 	}
+	// the real groups from Zermelo (courses.php)
+	show_course_memberships($entity_id, $entity, $allowed, $names);
 	if ($user && $user['isStudent']) { ?>
-<h3>Groepen</h3>
+<h3>Groepen (uit het rooster)</h3>
 <?php		show_groups_history(entity_groups_history($entity_id, 'student'), $allowed, 'student');
 	}
 	if (count($children)) { ?>

@@ -53,6 +53,27 @@ function db_all_assoc($q) {
 		array('appointment_state' => 'normal', 'appointment_new' => 0, 'appointment_changed' => 'time,teacher',
 		'appointment_instance_zid' => 78, 'appointment_zid' => 111, 'change_description' => NULL, 'appointment_day' => 3, 'start' => 59400, 'duration' => 3000, 'slot' => 0,
 		'groups' => '', 'subjects' => 'act', 'teachers' => 'kora,snel', 'locations' => ''));
+	// courses.php
+	if (strpos($q, 'FIND_IN_SET(g.entity_type')) return array(
+		array('grp' => '6V1', 'student' => 6), array('grp' => '5V1', 'student' => 9),
+		array('grp' => '5v.wisb1', 'student' => 1), array('grp' => '5v.gs1', 'student' => 2));
+	if (strpos($q, "tm.member_role = 'teacher'")) return array(
+		array('sisy_id' => 2, 'group_name' => '6v.wisb1', 'subject_code' => 'wisb', 'subject_name' => 'wiskunde B',
+			'year_of_education' => 6, 'entity_name' => '6v.wisb1', 'member_role' => 'student',
+			'involvement' => 'mandatory', 'relations' => '', 'teachers' => 'snel'),
+		array('sisy_id' => 2, 'group_name' => '6v.xx', 'subject_code' => 'xx', 'subject_name' => '',
+			'year_of_education' => 6, 'entity_name' => NULL, 'member_role' => 'student',
+			'involvement' => 'exemption', 'relations' => '', 'teachers' => NULL));
+	if (strpos($q, 'LEFT JOIN users AS u')) return array(
+		array('sisy_id' => 2, 'subject_code' => 'wisb', 'subject_name' => 'wiskunde B', 'member_role' => 'teacher',
+			'involvement' => 'regular', 'relations' => 'mentor', 'entity_id' => 5, 'entity_name' => 'snel',
+			'firstName' => 'Rik', 'prefix' => '', 'lastName' => 'Snel'),
+		array('sisy_id' => 2, 'subject_code' => 'wisb', 'subject_name' => 'wiskunde B', 'member_role' => 'student',
+			'involvement' => 'mandatory', 'relations' => '', 'entity_id' => 6, 'entity_name' => '12345',
+			'firstName' => 'Jan', 'prefix' => 'de', 'lastName' => 'Vries'),
+		array('sisy_id' => 2, 'subject_code' => 'wisb', 'subject_name' => 'wiskunde B', 'member_role' => 'student',
+			'involvement' => 'guest', 'relations' => '', 'entity_id' => 7, 'entity_name' => '99999',
+			'firstName' => NULL, 'prefix' => NULL, 'lastName' => NULL));
 	// clusterlijnen: slots of lesgroepen in 4 weeks, and students
 	if (strpos($q, 'grp, a.appointment_day d')) {
 		$rows = array();
@@ -84,6 +105,9 @@ function db_all_assoc($q) {
 }
 // STAMKLAS_SOURCE=est uses estimated groups, otherwise the fallback from lessons
 function db_single_field($q) {
+	// COURSES=1: the tables of courses.php exist and have data
+	if (strpos($q, 'information_schema') && strpos($q, 'course_members')) return getenv('COURSES') ? 1 : 0;
+	if (strpos($q, 'MAX(course_seen)')) return 'wk50di16:40';
 	if (strpos($q, 'information_schema')) return 0; // no subject_renames table
 	if (strpos($q, 'MAX(estgrps_id)')) return getenv('STAMKLAS_SOURCE') == 'est' ? 3 : NULL;
 	fwrite(STDERR, "unknown field: $q\n"); return NULL;
@@ -101,7 +125,7 @@ function db_single_row($q) {
 	if (strpos($q, 'log_rows')) return array('log_rows' => 1, 'appointments' => 2, 'participations' => 3, 'roosters' => 4, 'last_sync' => 'wk49zo11:54');
 	if (strpos($q, 'FROM sisys WHERE')) return $sisy;
 	if (strpos($q, 'FROM weeks JOIN sisys')) return $sisy + array('week_id' => 10, 'year' => 2026, 'week' => 50, 'monday' => mktime(0,0,0,12,7,2026), 'ma' => 1, 'di' => 1, 'wo' => 1, 'do' => 1, 'vr' => 0, 'last_sync' => 'wk49');
-	if (strpos($q, 'FROM entities WHERE')) return array('entity_id' => 3, 'entity_name' => $GLOBALS['etype'] == 'PERSOON' ? 'snel' : '6V', 'entity_type' => $GLOBALS['etype'], 'entity_visible' => 1);
+	if (strpos($q, 'FROM entities WHERE')) return array('entity_id' => 3, 'entity_name' => $GLOBALS['etype'] == 'PERSOON' ? 'snel' : ($GLOBALS['etype'] == 'LESGROEP' ? '6v.wisb1' : '6V'), 'entity_type' => $GLOBALS['etype'], 'entity_visible' => 1);
 	if (strpos($q, 'FROM users WHERE')) return getenv('AS_STUDENT') ? array_merge($user, array('isStudent' => 1, 'isEmployee' => 0)) : $user;
 	fwrite(STDERR, "unknown single: $q\n"); return NULL;
 }
