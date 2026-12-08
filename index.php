@@ -365,12 +365,22 @@ case 'PERSOON':
 			$participations_version, $week_id, $estgrps_id);
 		if ($entity_multiple) $type = 'leerlingen '.$entity_name;
 		else {
-			$type = 'leerling '.$entity_name;
-			// the name, for those who may see names in this project
+			// Jan de Vries (12345/1A1): the name for those who may see names
+			// in this project, the stamklas from the basisgroepen of the week
+			$id = $entity_name;
+			$stamklas = $estgrps_id ? db_single_field(<<<EOQ
+				SELECT GROUP_CONCAT(DISTINCT g.entity_name ORDER BY g.entity_name)
+				FROM estgrp2ppl AS ep
+				JOIN entities AS g ON g.entity_id = ep.entity_id AND g.entity_type = 'STAMKLAS'
+				JOIN entities2egrps AS e2e ON e2e.egrp_id = ep.egrp_id
+				WHERE ep.estgrps_id = ? AND e2e.entity_id = ?
+				EOQ, $estgrps_id, $entity_id) : '';
+			if ($stamklas) $id .= '/'.display_group($stamklas);
 			$full = implode(' ', array_filter(array($isWhat['firstName'],
 				$isWhat['prefix'], $isWhat['lastName']), 'strlen'));
 			if ($full != '' && canViewProjectNames($access_info, $weeks[$week_id]))
-				$type .= ' ('.$full.')';
+				$type = "$full ($id)";
+			else $type = 'leerling '.$id;
 		}
 		if (!$estgrps_id) {
 			$type .= ' <span class="unknown">door nog ontbrekende informatie kunnen '.
