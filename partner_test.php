@@ -4,7 +4,7 @@
 // PARTNER_TOKEN), to see if the partner may use it and what it gives
 //
 // usage: partner_test.php ENDPOINT [NAME VALUE ...]
-//   e.g. partner_test.php groupindepartments
+//   e.g. partner_test.php groupindepartments      (every project of the partner)
 //        partner_test.php groupindepartments schoolInSchoolYear 952
 //        partner_test.php departmentsofbranches
 //        partner_test.php groupindepartments fields id,name
@@ -42,19 +42,36 @@ function mask_personal($data) {
 	return $data;
 }
 
-list($code, $json, $ret) = zportal_partner_request($endpoint, $args);
-echo("$endpoint".(count($args) ? ' ('.implode(' ', $args).')' : '').": HTTP $code\n");
-if ($code != 200) {
-	echo(substr($ret, 0, 1000)."\n");
-	if ($code == 401) echo('the token is not accepted: '.partner_token_hint()."\n");
-	if ($code == 403) echo("the partner has no rights for this endpoint (or this project)\n");
-	exit(1);
+// every request (but partners/~me) needs schoolInSchoolYear=...: if it is
+// not given, try every roosterproject of the partner
+$has_sisy = false;
+for ($i = 0; $i < count($args); $i += 2) if ($args[$i] == 'schoolInSchoolYear') $has_sisy = true;
+$runs = array($args);
+if (!$has_sisy && $endpoint != 'partners/~me') {
+	list($code, $json, $ret) = zportal_partner_request('partners/~me', array());
+	if ($code != 200) fatal("partners/~me gave HTTP $code: $ret");
+	$runs = array();
+	foreach (dereference($json, 'response', 'data', 0, 'schoolInSchoolYears') as $sisy)
+		$runs[] = array_merge($args, array('schoolInSchoolYear', $sisy['id']));
 }
-$data = dereference($json, 'response', 'data');
-echo(count($data)." records\n");
-if (!count($data)) exit(0);
-$fields = array();
-foreach ($data as $r) if (is_array($r)) $fields += array_flip(array_keys($r));
-echo('fields: '.implode(', ', array_keys($fields))."\n");
-echo(json_encode(mask_personal(array_slice($data, 0, 2)), JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)."\n");
+
+$failed = 0;
+foreach ($runs as $args) {
+	list($code, $json, $ret) = zportal_partner_request($endpoint, $args);
+	echo("$endpoint".(count($args) ? ' ('.implode(' ', $args).')' : '').": HTTP $code\n");
+	if ($code != 200) {
+		echo(substr($ret, 0, 1000)."\n");
+		if ($code == 401) echo('the token is not accepted: '.partner_token_hint()."\n");
+		$failed++;
+		continue;
+	}
+	$data = dereference($json, 'response', 'data');
+	echo(count($data)." records\n");
+	if (!count($data)) continue;
+	$fields = array();
+	foreach ($data as $r) if (is_array($r)) $fields += array_flip(array_keys($r));
+	echo('fields: '.implode(', ', array_keys($fields))."\n");
+	echo(json_encode(mask_personal(array_slice($data, 0, 2)), JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE)."\n");
+}
+exit($failed ? 1 : 0);
 ?>
