@@ -366,22 +366,19 @@ case 'PERSOON':
 			$participations_version, $week_id, $estgrps_id);
 		if ($entity_multiple) $type = 'leerlingen '.$entity_name;
 		else {
-			// Jan de Vries (12345/1A1): the name for those who may see names
-			// in this project, the stamklas from the basisgroepen of the week
-			$id = $entity_name;
-			$stamklas = $estgrps_id ? db_single_field(<<<EOQ
-				SELECT GROUP_CONCAT(DISTINCT g.entity_name ORDER BY g.entity_name)
-				FROM estgrp2ppl AS ep
-				JOIN entities AS g ON g.entity_id = ep.entity_id AND g.entity_type = 'STAMKLAS'
-				JOIN entities2egrps AS e2e ON e2e.egrp_id = ep.egrp_id
-				WHERE ep.estgrps_id = ? AND e2e.entity_id = ?
-				EOQ, $estgrps_id, $entity_id) : '';
-			if ($stamklas) $id .= '/'.display_group($stamklas);
+			// Jan de Vries (12345): the name for those who may see names in
+			// this project; stamklas and groups follow (student_groups_html)
 			$full = implode(' ', array_filter(array($isWhat['firstName'],
 				$isWhat['prefix'], $isWhat['lastName']), 'strlen'));
 			if ($full != '' && canViewProjectNames($access_info, $weeks[$week_id]))
-				$type = "$full ($id)";
-			else $type = 'leerling '.$id;
+				$type = "$full ($entity_name)";
+			else $type = 'leerling '.$entity_name;
+		}
+		// one student: stamklas and groups right after the name, more: below
+		$student_groups = student_groups_html($entity_id, $estgrps_id, $entity_multiple);
+		if (!$entity_multiple) {
+			$type .= $student_groups;
+			$student_groups = '';
 		}
 		if (!$estgrps_id) {
 			$type .= ' <span class="unknown">door nog ontbrekende informatie kunnen '.
@@ -391,7 +388,6 @@ case 'PERSOON':
 				 <span class="unknown">$estgrps_comment</span>
 				EOQ;
 		}
-		$student_groups = student_groups_html($entity_id, $estgrps_id, $entity_multiple);
 	}
 	if ($isWhat['isEmployee']) {
 		$data = master_query($entity_id, 'teachers', $rooster_version,
@@ -418,25 +414,28 @@ $data = db_build_assoc_rekey($data);
 
 cont:
 
-// per student (also when there is only one) a line with the vakken/lesgroepen
-// of the student (in the basisgroepen coupled to the week) as links, and the
-// subjects the student has in stamklasverband (courses of the stamklas,
-// only with the real groups from Zermelo), linking to the stamklas
+// per student: the stamklas (link) with the subjects the student has in
+// stamklasverband (plain text, from the courses of the stamklas in the
+// version of the real groups coupled to the week, not with exemption),
+// followed by the lesgroepen (links): 1A1/ak, bi, ne, 1A.du1, 1A.sp1;
+// one student: on the line of the heading, more students: a line each
 function student_groups_html($entity_ids, $estgrps_id, $multiple) {
 	if (!$estgrps_id) return '';
-	$lines = array();
+	$stamklas = array();	// student => stamklas => array(subject, ...)
+	$groups = array();	// student => array(lesgroep, ...)
 	foreach (db_all_assoc(<<<EOQ
-		SELECT s.entity_name student,
-			GROUP_CONCAT(DISTINCT g.entity_name ORDER BY g.entity_name) grps
+		SELECT s.entity_name student, g.entity_name grp, g.entity_type
 		FROM estgrp2ppl AS ep
-		JOIN entities AS g ON g.entity_id = ep.entity_id AND g.entity_type = 'LESGROEP'
+		JOIN entities AS g ON g.entity_id = ep.entity_id
+			AND g.entity_type IN ('LESGROEP', 'STAMKLAS')
 		JOIN entities2egrps AS e2e ON e2e.egrp_id = ep.egrp_id
 		JOIN entities AS s ON s.entity_id = e2e.entity_id
 		WHERE ep.estgrps_id = ? AND e2e.entity_id IN ( $entity_ids )
-		GROUP BY s.entity_id
-		EOQ, $estgrps_id) as $r)
-		$lines[$r['student']][] = 'vakken/lesgroepen: '.implode(', ', array_map(function ($g) {
-			return make_link($g, display_group($g)); }, explode(',', $r['grps'])));
+		ORDER BY g.entity_name
+		EOQ, $estgrps_id) as $r) {
+		if ($r['entity_type'] == 'STAMKLAS') $stamklas[$r['student']][$r['grp']] = array();
+		else $groups[$r['student']][] = $r['grp'];
+	}
 
 	if (course_versions_exist()) foreach (db_all_assoc(<<<EOQ
 		SELECT s.entity_name student, g.entity_name stamklas,
@@ -452,17 +451,26 @@ function student_groups_html($entity_ids, $estgrps_id, $multiple) {
 		JOIN entities AS s ON s.entity_id = m.entity_id
 		WHERE e.estgrps_id = ? AND m.entity_id IN ( $entity_ids )
 		GROUP BY m.entity_id, g.entity_id
-		ORDER BY g.entity_name
 		EOQ, $estgrps_id) as $r)
-		$lines[$r['student']][] = 'in stamklas '.display_group($r['stamklas']).': '.
-			implode(', ', array_map(function ($v) use ($r) {
-				return make_link($r['stamklas'], display_subject(htmlenc($v))); },
-				explode(',', $r['subjects'])));
+		$stamklas[$r['student']][$r['stamklas']] = explode(',', $r['subjects']);
 
-	ksort($lines);
+	$students = array_unique(array_merge(array_keys($stamklas), array_keys($groups)));
+	sort($students);
 	$out = '';
-	foreach ($lines as $student => $parts)
-		$out .= '<div class="lesgroepen">'.make_link($student).': '.implode(' &middot; ', $parts).'</div>';
+	foreach ($students as $student) {
+		$parts = array();
+		if (isset($stamklas[$student])) {
+			ksort($stamklas[$student]);
+			foreach ($stamklas[$student] as $klas => $subjects)
+				$parts[] = make_link($klas, display_group($klas)).(count($subjects) ? '/'.
+					implode(', ', array_map(function ($v) {
+						return display_subject(htmlenc($v)); }, $subjects)) : '');
+		}
+		if (isset($groups[$student])) foreach ($groups[$student] as $g)
+			$parts[] = make_link($g, display_group($g));
+		if ($multiple) $out .= '<div class="lesgroepen">'.make_link($student).': '.implode(', ', $parts).'</div>';
+		else $out .= ' <span class="lesgroepen">'.implode(', ', $parts).'</span>';
+	}
 	return $out;
 }
 
