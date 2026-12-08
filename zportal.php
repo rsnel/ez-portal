@@ -200,4 +200,37 @@ function zportal_POST_json($command) {
 	return zportal_vPOST_json($command, $args);
 }
 
+
+// requests with the partner token (config PARTNER_TOKEN, see courses.php):
+// the new API path /api/ (without v3), the token in an Authorization header,
+// a separate cURL handle, so the employee token of the sync is not touched;
+// returns array(HTTP code, decoded json or NULL, raw body)
+function zportal_partner_request($command, $args) {
+	static $pch = NULL;
+	$token = config('PARTNER_TOKEN');
+	if ($token == '') fatal('no partner token, set it with ./setconfig.php PARTNER_TOKEN ...');
+	if ($pch === NULL) {
+		if (!($pch = curl_init())) fatal('error initializing cURL');
+		curl_setopt($pch, CURLOPT_RETURNTRANSFER, true);
+		curl_setopt($pch, CURLOPT_CONNECTTIMEOUT, 30);
+		curl_setopt($pch, CURLOPT_TIMEOUT, 300);
+	}
+	curl_setopt($pch, CURLOPT_HTTPHEADER, array('Authorization: Bearer '.$token));
+	$query = zportal_vquery_string($args);
+	$url = 'https://'.$_SERVER['EZ_PORTAL_INSTITUTION'].'.zportal.nl/api/'.$command.
+		($query != '' ? '?'.$query : '');
+	curl_setopt($pch, CURLOPT_URL, $url);
+	if (($ret = curl_exec($pch)) === false) fatal('cURL error: '.curl_error($pch));
+	$httpcode = curl_getinfo($pch, CURLINFO_HTTP_CODE);
+	return array($httpcode, json_decode($ret, true), $ret);
+}
+
+// the data of a partner request, fatal on an HTTP error
+function zportal_partner_GET_data($command, $args) {
+	list($httpcode, $json, $ret) = zportal_partner_request($command, $args);
+	if ($httpcode != 200) fatal("got HTTP code $httpcode from portal: $ret, endpoint: $command");
+	if ($json === NULL) fatal('unable to decode JSON data');
+	return dereference($json, 'response', 'data');
+}
+
 ?>

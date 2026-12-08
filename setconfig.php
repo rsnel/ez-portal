@@ -68,6 +68,9 @@ foreach ($rows as $r) {
 	if (count($args) == 1 && $r['config_key'] != $args[0]) continue;
 	if ($sisy_id && $r['sisy_id'] != $sisy_id && $r['sisy_id'] !== NULL) continue;
 	$found = true;
+	// secrets are not shown
+	if (strpos($r['config_key'], 'TOKEN') !== false && $r['config_value'] != '')
+		$r['config_value'] = substr($r['config_value'], 0, 4).'...';
 	echo($r['config_key'].($r['sisy_id'] ? " (project {$r['sisy_id']})" : '').
 		" = '{$r['config_value']}'".(isset($config[$r['config_key']]) ?
 		" (overridden by the config file: '{$config[$r['config_key']]}')" : '')."\n");

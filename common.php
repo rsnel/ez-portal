@@ -32,6 +32,7 @@ $config_defaults = array(
 	'TIME_AXIS_GROUPS' => '',
 	'TIME_AXIS_BREAKS' => '10:W,20:K,30:G',
 	'HIDE_SUBJECTS' => '',
+	'PARTNER_TOKEN' => '',
 	'ROOMS_SECONDARY_BRANCHES' => 'true',
 	'APPOINTMENT_EXTRA_FIELDS' => 'changeDescription,timeChanged,locationChanged,teacherChanged,groupChanged,locations'
 );
