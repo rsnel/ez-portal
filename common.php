@@ -2448,7 +2448,8 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 			$groups = db_single_field(<<<EOQ
 				SELECT GROUP_CONCAT(entity_id) FROM entities2egrps WHERE egrp_id = ?
 				EOQ, $appointment['groups_egrp_id']);
-			$groups = explode(',', $groups);
+			// appointments without groups (meetings, activities): no students
+			$groups = $groups ? explode(',', $groups) : array();
 			$students = array();
 			foreach ($groups as $group) {
 				$lln = db_single_field(<<<EOQ
@@ -2459,17 +2460,15 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 					EOQ, $estgrps_id, $group);
 				if ($lln === NULL || $lln === false) {
 					$group_name = db_single_field("SELECT entity_name FROM entities WHERE entity_id = ?", $group);
+					if (!isset($missing[$group_name]))
+						echo("group $group_name not found\n");
 					$missing[$group_name] = 1;
-					echo("group $group_name not found\n");
 					continue;
 				}
 				if ($lln) foreach (explode(',', $lln) as $ll) {
 					$students[$ll] = 1;
 				}
 			}	
-			if (count($missing)) {
-				echo("still missing: ".implode(',', array_keys($missing))."\n");
-			}
 			if (count($students) == 0) {
 				/* storing empty group, because we don't have any data */
 				$made[$appointment['groups_egrp_id']] = $empty_egrp_id;
