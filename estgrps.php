@@ -7,6 +7,7 @@
 //
 // usage:
 //   estgrps.php list                    all sets, with the week they were made from
+//                                       (or the version of the real groups, courses.php)
 //   estgrps.php show ESTGRPS_ID         the groups in a set, and the groups that
 //                                       could not be split by department
 //   estgrps.php make WEEK_ID [--force]  (re)make the set from the newest participations
@@ -48,6 +49,20 @@ function estgrps_list() {
 		JOIN sisys USING (sisy_id)
 		ORDER BY year, week, estgrps_id
 		EOQ);
+	if (course_versions_exist()) foreach (db_all_assoc(<<<EOQ
+		SELECT estgrps_id, cversion_id, sisy_project, WKTM(cversion_created) last_modified,
+			( SELECT COUNT(*) FROM course_versions cv2
+				WHERE cv2.sisy_id = cv.sisy_id AND cv2.cversion_id <= cv.cversion_id ) version,
+			( SELECT COUNT(*) FROM estgrp2ppl ep WHERE ep.estgrps_id = e.estgrps_id ) n_groups,
+			( SELECT COUNT(*) FROM roosters r WHERE r.estgrps_id = e.estgrps_id ) n_roosters
+		FROM estgrps AS e
+		JOIN course_versions AS cv USING (cversion_id)
+		JOIN sisys USING (sisy_id)
+		ORDER BY cversion_id
+		EOQ) as $s) $sets[] = array('estgrps_id' => $s['estgrps_id'], 'year' => 'Zermelo',
+			'week' => 'v'.$s['version'], 'week_id' => 0, 'sisy_project' => $s['sisy_project'],
+			'last_modified' => $s['last_modified'], 'n_groups' => $s['n_groups'],
+			'n_bad' => 0, 'n_roosters' => $s['n_roosters']);
 	if (!count($sets)) {
 		echo("there are no estimated groups (yet)\n");
 		return;

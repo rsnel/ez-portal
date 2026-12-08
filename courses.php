@@ -4,7 +4,15 @@
 // token, config PARTNER_TOKEN) gives every course (lesgroep) of a
 // roosterproject with its students and teachers; they are stored in the
 // tables courses and course_members (sql/migrations/2026-12-08-courses.sql)
-// and used by the info pages instead of the estimated groups
+//
+// the memberships are versioned (sql/migrations/2026-12-08-course-versions.sql):
+// when at least one membership of a roosterproject changed since the last
+// run (somebody joined or left a group, or got another involvement,
+// relations or status), the run makes a new version (course_versions); the
+// changed rows get member_version_deleted, the new rows member_version_created
+// (both the cversion_id); every version becomes a set of basisgroepen
+// (estgrps with cversion_id) and the weeks are coupled again: a week gets the
+// version that was valid at the end of the week
 //
 // usage: courses.php [--nowait] [--dump]
 //   --nowait  stop if sync.php or update.php is running (for cron)
@@ -19,6 +27,8 @@ if (!db_single_field(<<<EOQ
 	SELECT COUNT(*) FROM information_schema.tables
 	WHERE table_schema = DATABASE() AND table_name = 'course_members'
 	EOQ)) fatal('the tables courses and course_members do not exist, see sql/migrations/2026-12-08-courses.sql');
+if (!course_versions_exist())
+	fatal('the memberships are not versioned yet, see sql/migrations/2026-12-08-course-versions.sql');
 
 $fields = 'id,groupName,subjectCode,subjectName,yearOfEducation,departmentCode,branchCode,students,teachers';
 
@@ -59,6 +69,19 @@ function mask_names($data) {
 		else $data[$k] = mask_names($v);
 	}
 	return $data;
+}
+
+// compare the current memberships (key => array(id, attributes)) with the
+// memberships Zermelo gives now (key => attributes); returns the ids of the
+// rows that end and the keys of the rows that start
+function course_members_diff($current, $desired) {
+	$end = array();
+	$start = array();
+	foreach ($current as $key => $row)
+		if (!isset($desired[$key]) || $desired[$key] !== $row[1]) $end[] = $row[0];
+	foreach ($desired as $key => $attr)
+		if (!isset($current[$key]) || $current[$key][1] !== $attr) $start[] = $key;
+	return array($end, $start);
 }
 
 // the group entity of a course: the name as it is, or department.name
@@ -118,7 +141,7 @@ foreach ($sisys as $sisy) {
 	$run = db_single_field('SELECT NOW()');
 	$matched = 0;
 	$unmatched = array();
-	$members = 0;
+	$desired = array();	// course_id|entity_id|role => involvement|relations|status
 	foreach ($data as $course) {
 		foreach (array('groupName', 'subjectCode', 'subjectName', 'departmentCode', 'branchCode') as $k)
 			if (!isset($course[$k]) || $course[$k] === NULL) $course[$k] = '';
@@ -144,25 +167,58 @@ foreach ($sisys as $sisy) {
 		foreach (array('student' => 'students', 'teacher' => 'teachers') as $role => $field) {
 			foreach (course_members_of(isset($course[$field]) ? $course[$field] : array()) as $m) {
 				$person = db_get_entity_id(htmlenc(capitalize($m['code'], 'PERSOON')), 'PERSOON');
-				db_exec(<<<EOQ
-					INSERT INTO course_members ( course_id, entity_id, member_role,
-						involvement, relations, status_code, member_last_seen )
-					VALUES ( ?, ?, ?, ?, ?, ?, ? )
-					ON DUPLICATE KEY UPDATE involvement = VALUES(involvement),
-						relations = VALUES(relations), status_code = VALUES(status_code),
-						member_last_seen = VALUES(member_last_seen)
-					EOQ, $course_id, $person, $role, $m['involvement'], $m['relations'],
-					$m['status'], $run);
-				$members++;
+				$desired["$course_id|$person|$role"] =
+					$m['involvement'].'|'.$m['relations'].'|'.$m['status'];
 			}
 		}
+	}
+
+	// the current memberships of the project (also of courses that are gone)
+	$current = array();
+	foreach (db_all_assoc(<<<EOQ
+		SELECT m.course_member_id, m.course_id, m.entity_id, m.member_role,
+			m.involvement, m.relations, m.status_code
+		FROM course_members AS m
+		JOIN courses AS c USING (course_id)
+		WHERE c.sisy_id = ? AND m.member_version_deleted = 2147483647
+		EOQ, $sisy['sisy_id']) as $r)
+		$current["{$r['course_id']}|{$r['entity_id']}|{$r['member_role']}"] =
+			array($r['course_member_id'], $r['involvement'].'|'.$r['relations'].'|'.$r['status_code']);
+
+	list($end, $start) = course_members_diff($current, $desired);
+	$cversion_id = NULL;
+	if (count($end) || count($start)) {
+		db_exec('INSERT INTO course_versions ( sisy_id, cversion_created ) VALUES ( ?, ? )',
+			$sisy['sisy_id'], $run);
+		$cversion_id = db_last_insert_id();
+		foreach (array_chunk($end, 500) as $ids)
+			db_exec('UPDATE course_members SET member_version_deleted = ? '.
+				'WHERE course_member_id IN ( '.implode(',', array_map('intval', $ids)).' )',
+				$cversion_id);
+		foreach ($start as $key) {
+			list($course_id, $person, $role) = explode('|', $key);
+			list($involvement, $relations, $status) = explode('|', $desired[$key]);
+			db_exec(<<<EOQ
+				INSERT INTO course_members ( course_id, entity_id, member_role,
+					involvement, relations, status_code,
+					member_version_created, member_first_seen, member_last_seen )
+				VALUES ( ?, ?, ?, ?, ?, ?, ?, ?, ? )
+				EOQ, $course_id, $person, $role, $involvement, $relations,
+				$status === '' ? NULL : (int)$status, $cversion_id, $run, $run);
+		}
+		mk_course_estgrps($cversion_id);
 	}
 	db_commit();
 
 	echo("{$sisy['sisy_project']} (sisy_zid={$sisy['sisy_zid']}): ".count($data)." courses, ".
-		"$matched coupled to a group, $members memberships".
+		"$matched coupled to a group, ".count($desired)." memberships".
 		(count($unmatched) ? '; not found as group: '.implode(', ', array_slice($unmatched, 0, 15)).
 			(count($unmatched) > 15 ? ', ...' : '') : '')."\n");
+	if ($cversion_id) {
+		echo('  new version v'.course_version_number($cversion_id).': '.count($start).' new, '.
+			count($end).' ended or changed'."\n");
+		echo('  weeks coupled again: '.recouple_estgrps_of_sisy($sisy['sisy_id'])."\n");
+	} else echo("  no changes\n");
 }
 
 lock_release('appointments');

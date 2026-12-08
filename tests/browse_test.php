@@ -64,6 +64,16 @@ function db_all_assoc($q) {
 		array('sisy_id' => 2, 'group_name' => '6v.xx', 'subject_code' => 'xx', 'subject_name' => '',
 			'year_of_education' => 6, 'entity_name' => NULL, 'member_role' => 'student',
 			'involvement' => 'exemption', 'relations' => '', 'teachers' => NULL));
+	// history of a group: version 1 (first), 2: 99999 joined, 3: 12345 exemption
+	if (strpos($q, 'member_version_created, m.member_version_deleted')) return array(
+		array('member_version_created' => 1, 'member_version_deleted' => 3, 'involvement' => 'mandatory',
+			'entity_id' => 6, 'entity_name' => '12345', 'firstName' => 'Jan', 'prefix' => 'de', 'lastName' => 'Vries'),
+		array('member_version_created' => 3, 'member_version_deleted' => 2147483647, 'involvement' => 'exemption',
+			'entity_id' => 6, 'entity_name' => '12345', 'firstName' => 'Jan', 'prefix' => 'de', 'lastName' => 'Vries'),
+		array('member_version_created' => 2, 'member_version_deleted' => 2147483647, 'involvement' => 'guest',
+			'entity_id' => 7, 'entity_name' => '99999', 'firstName' => 'Piet', 'prefix' => '', 'lastName' => 'Puk'),
+		array('member_version_created' => 1, 'member_version_deleted' => 2, 'involvement' => 'mandatory',
+			'entity_id' => 8, 'entity_name' => '88888', 'firstName' => 'Kees', 'prefix' => '', 'lastName' => 'Bol'));
 	if (strpos($q, 'LEFT JOIN users AS u')) return array(
 		array('sisy_id' => 2, 'subject_code' => 'wisb', 'subject_name' => 'wiskunde B', 'member_role' => 'teacher',
 			'involvement' => 'regular', 'relations' => 'mentor', 'entity_id' => 5, 'entity_name' => 'snel',
@@ -106,7 +116,8 @@ function db_all_assoc($q) {
 // STAMKLAS_SOURCE=est uses estimated groups, otherwise the fallback from lessons
 function db_single_field($q) {
 	// COURSES=1: the tables of courses.php exist and have data
-	if (strpos($q, 'information_schema') && strpos($q, 'course_members')) return getenv('COURSES') ? 1 : 0;
+	if (strpos($q, 'information_schema') && strpos($q, 'course_versions')) return getenv('COURSES') ? 1 : 0;
+	if (strpos($q, 'COUNT(*) FROM course_versions')) return getenv('COURSES') ? 3 : 0;
 	if (strpos($q, 'MAX(course_seen)')) return 'wk50di16:40';
 	if (strpos($q, 'information_schema')) return 0; // no subject_renames table
 	if (strpos($q, 'MAX(estgrps_id)')) return getenv('STAMKLAS_SOURCE') == 'est' ? 3 : NULL;
@@ -115,6 +126,8 @@ function db_single_field($q) {
 function db_all_assoc_rekey($q) {
 	if (strpos($q, "COUNT(DISTINCT w.week_id)\n")) return array('5v.wisb1' => 4, '5v.gs1' => 4, '5v.nat1' => 4, '5v.econ1' => 4, '4h.wisa1' => 4, '4h.ges1' => 4);
 	if (strpos($q, 'FROM estgrp2ppl')) return array(6 => '6V1');
+	if (strpos($q, 'FROM course_versions WHERE sisy_id')) return array(1 => array('created' => 'wk49ma08:00'),
+		2 => array('created' => 'wk49wo08:00'), 3 => array('created' => 'wk50di16:40'));
 	if (strpos($q, 'GROUP BY entity_type')) return array('PERSOON' => 2000, 'LOKAAL' => 80);
 	return array(1 => 300, 2 => 5, 2147483647 => 295);
 }

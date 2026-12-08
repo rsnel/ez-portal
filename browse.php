@@ -166,9 +166,10 @@ function courses_seen($sisy_id) {
 	if (array_key_exists($sisy_id, $cache)) return $cache[$sisy_id];
 	$has = db_single_field(<<<EOQ
 		SELECT COUNT(*) FROM information_schema.tables
-		WHERE table_schema = DATABASE() AND table_name = 'course_members'
+		WHERE table_schema = DATABASE() AND table_name = 'course_versions'
 		EOQ);
-	return $cache[$sisy_id] = $has ? db_single_field(
+	return $cache[$sisy_id] = $has && db_single_field(
+		'SELECT COUNT(*) FROM course_versions WHERE sisy_id = ?', $sisy_id) ? db_single_field(
 		'SELECT WKTM(MAX(course_seen)) FROM courses WHERE sisy_id = ?', $sisy_id) : NULL;
 }
 
@@ -181,12 +182,11 @@ function course_group_students($sisy_id, $types = array('LESGROEP', 'STAMKLAS'))
 		SELECT g.entity_name grp, m.entity_id student
 		FROM courses AS c
 		JOIN course_members AS m ON m.course_id = c.course_id
-			AND m.member_last_seen = c.course_seen AND m.member_role = 'student'
+			AND m.member_version_deleted = 2147483647 AND m.member_role = 'student'
 		JOIN entities AS g ON g.entity_id = c.entity_id
 		WHERE c.sisy_id = ? AND m.involvement != 'exemption'
-		AND c.course_seen = ( SELECT MAX(course_seen) FROM courses WHERE sisy_id = ? )
 		AND FIND_IN_SET(g.entity_type, ?)
-		EOQ, $sisy_id, $sisy_id, implode(',', $types)) as $r)
+		EOQ, $sisy_id, implode(',', $types)) as $r)
 		$out[$r['grp']][] = $r['student'];
 	return $out;
 }
@@ -808,9 +808,9 @@ function show_course_memberships($entity_id, $entity, $allowed, $names) {
 				( SELECT GROUP_CONCAT(t.entity_name ORDER BY t.entity_name)
 					FROM course_members AS tm JOIN entities AS t ON t.entity_id = tm.entity_id
 					WHERE tm.course_id = c.course_id AND tm.member_role = 'teacher'
-					AND tm.member_last_seen = c.course_seen ) teachers
+					AND tm.member_version_deleted = 2147483647 ) teachers
 			FROM course_members AS m
-			JOIN courses AS c ON c.course_id = m.course_id AND m.member_last_seen = c.course_seen
+			JOIN courses AS c ON c.course_id = m.course_id AND m.member_version_deleted = 2147483647
 			LEFT JOIN entities AS g ON g.entity_id = c.entity_id
 			WHERE m.entity_id = ? AND c.sisy_id IN ( $in )
 			ORDER BY c.sisy_id DESC, c.group_name
@@ -838,7 +838,7 @@ function show_course_memberships($entity_id, $entity, $allowed, $names) {
 		SELECT c.sisy_id, c.subject_code, c.subject_name, m.member_role, m.involvement,
 			m.relations, p.entity_id, p.entity_name, u.firstName, u.prefix, u.lastName
 		FROM courses AS c
-		JOIN course_members AS m ON m.course_id = c.course_id AND m.member_last_seen = c.course_seen
+		JOIN course_members AS m ON m.course_id = c.course_id AND m.member_version_deleted = 2147483647
 		JOIN entities AS p ON p.entity_id = m.entity_id
 		LEFT JOIN users AS u ON u.entity_id = m.entity_id
 		WHERE c.entity_id = ? AND c.sisy_id IN ( $in )
@@ -863,7 +863,62 @@ docenten: <?=implode(', ', array_map(function ($t) { return rlink($t['entity_nam
 </table>
 </details>
 <?php		}
+		show_course_history($entity_id, $sisy_id, $names);
 	}
+}
+
+// the versions of a group: per version of the real groups in which the
+// students of the group changed, who joined, who left and whose involvement
+// changed
+function show_course_history($entity_id, $sisy_id, $names) {
+	$rows = db_all_assoc(<<<EOQ
+		SELECT m.member_version_created, m.member_version_deleted, m.involvement,
+			p.entity_id, p.entity_name, u.firstName, u.prefix, u.lastName
+		FROM courses AS c
+		JOIN course_members AS m ON m.course_id = c.course_id AND m.member_role = 'student'
+		JOIN entities AS p ON p.entity_id = m.entity_id
+		LEFT JOIN users AS u ON u.entity_id = m.entity_id
+		WHERE c.entity_id = ? AND c.sisy_id = ?
+		EOQ, $entity_id, $sisy_id);
+	$versions = db_all_assoc_rekey(<<<EOQ
+		SELECT cversion_id, WKTM(cversion_created) created
+		FROM course_versions WHERE sisy_id = ? ORDER BY cversion_id
+		EOQ, $sisy_id);
+	$number = array();
+	$n = 0;
+	foreach ($versions as $id => $v) $number[$id] = ++$n;
+	$first = count($versions) ? array_keys($versions)[0] : 0;
+
+	$ev = array();	// cversion_id => array('in' => array(entity_id => row), 'out' => ...)
+	foreach ($rows as $r) {
+		$ev[$r['member_version_created']]['in'][$r['entity_id']] = $r;
+		if ($r['member_version_deleted'] != 2147483647)
+			$ev[$r['member_version_deleted']]['out'][$r['entity_id']] = $r;
+	}
+	unset($ev[$first]);	// in the first version everybody 'joined'
+	if (!count($ev)) return;
+	krsort($ev);
+	$person = function ($r) use ($names) {
+		return rlink($r['entity_name']).($names ? ' ('.full_name($r).')' : '');
+	}; ?>
+<details><summary>geschiedenis (<?=count($ev)?> <?=count($ev) == 1 ? 'versie' : 'versies'?> met wijzigingen)</summary>
+<table class="info">
+<tr><th>versie</th><th>erbij</th><th>eraf</th><th>deelname gewijzigd</th></tr>
+<?php	foreach ($ev as $cversion_id => $e) {
+		$in = isset($e['in']) ? $e['in'] : array();
+		$out = isset($e['out']) ? $e['out'] : array();
+		$changed = array();
+		foreach (array_intersect_key($in, $out) as $id => $r) {
+			$changed[] = $person($r).': '.htmlenc($out[$id]['involvement']).' &rarr; '.htmlenc($r['involvement']);
+			unset($in[$id], $out[$id]);
+		}
+		$v = isset($versions[$cversion_id]) ? 'v'.$number[$cversion_id].' <span class="tiny">'.$versions[$cversion_id]['created'].'</span>' : '?'; ?>
+<tr><td><?=$v?></td><td><?=implode(', ', array_map($person, $in))?></td>
+<td><?=implode(', ', array_map($person, $out))?></td><td><?=implode(', ', $changed)?></td></tr>
+<?php	} ?>
+</table>
+</details>
+<?php
 }
 
 function page_entity($entity_id) {

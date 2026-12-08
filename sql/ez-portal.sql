@@ -211,7 +211,8 @@ CREATE TABLE `estgrp2ppl` (
 
 CREATE TABLE `estgrps` (
   `estgrps_id` int(11) NOT NULL,
-  `pversion_id` int(11) NOT NULL
+  `pversion_id` int(11) DEFAULT NULL,
+  `cversion_id` int(11) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=COMPACT;
 
 -- --------------------------------------------------------
@@ -370,6 +371,14 @@ CREATE TABLE `time_axes` (
   PRIMARY KEY (`sisy_id`, `config_hash`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `course_versions` (
+  `cversion_id` int(11) NOT NULL AUTO_INCREMENT,
+  `sisy_id` int(11) NOT NULL,
+  `cversion_created` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`cversion_id`),
+  KEY `sisy_id` (`sisy_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `courses` (
   `course_id` int(11) NOT NULL AUTO_INCREMENT,
   `sisy_id` int(11) NOT NULL,
@@ -396,10 +405,12 @@ CREATE TABLE `course_members` (
   `involvement` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `relations` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `status_code` int(11) DEFAULT NULL,
+  `member_version_created` int(11) NOT NULL DEFAULT 0,
+  `member_version_deleted` int(11) NOT NULL DEFAULT 2147483647,
   `member_first_seen` timestamp NOT NULL DEFAULT current_timestamp(),
   `member_last_seen` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`course_member_id`),
-  UNIQUE KEY `course_member` (`course_id`, `entity_id`, `member_role`),
+  KEY `course_version` (`course_id`, `member_version_deleted`),
   KEY `entity_id` (`entity_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -566,7 +577,8 @@ ALTER TABLE `estgrp2ppl`
 --
 ALTER TABLE `estgrps`
   ADD PRIMARY KEY (`estgrps_id`),
-  ADD UNIQUE KEY `pversion_id` (`pversion_id`) USING BTREE;
+  ADD UNIQUE KEY `pversion_id` (`pversion_id`) USING BTREE,
+  ADD UNIQUE KEY `cversion_id` (`cversion_id`);
 
 --
 -- Indexes for table `holidays`

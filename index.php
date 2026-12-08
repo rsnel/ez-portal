@@ -123,6 +123,15 @@ $estgrps_pversion_id = db_single_field(<<<EOQ
 	WHERE rooster_id = ?
 	EOQ, $rooster_info['rooster_id']);
 
+// basisgroepen from a version of the real groups (courses.php)?
+$estgrps_cversion_info = $estgrps_id && !$estgrps_pversion_id && course_versions_exist() ? db_single_row(<<<EOQ
+	SELECT WKTM(cv.cversion_created) created,
+		( SELECT COUNT(*) FROM course_versions cv2
+			WHERE cv2.sisy_id = cv.sisy_id AND cv2.cversion_id <= cv.cversion_id ) version
+	FROM estgrps JOIN course_versions AS cv USING (cversion_id)
+	WHERE estgrps_id = ?
+	EOQ, $estgrps_id) : NULL;
+
 $estgrps_pversion_info = db_single_row(<<<EOQ
 	SELECT *, WKTM(pversion_lastModified) last_modified
 	FROM pversions
@@ -846,7 +855,9 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 ?>
 <span id="updateinfo">
 Rooster v<?=$rooster_version?>/<?=$rooster_info['last_modified']?>,
-<?php if ($estgrps_id) { ?>
+<?php if ($estgrps_cversion_info) { ?>
+basisgroepen uit Zermelo v<?=$estgrps_cversion_info['version']?>/<?=$estgrps_cversion_info['created']?>,
+<?php } else if ($estgrps_id) { ?>
 basisgroepen uit week <?=$estgrps_pversion_info['week']?>/v<?=$estgrps_pversion_info['version']?>/<?=$estgrps_pversion_info['last_modified']?>,
 <?php } else { ?>
 <span class="unknown">geen basisgroepen gekoppeld</span>,

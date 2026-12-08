@@ -2,7 +2,7 @@
 <?php
 // run with: php tests/test_courses.php
 $src = file_get_contents(dirname(__FILE__).'/../courses.php');
-foreach (array('course_members_of', 'mask_names') as $fn) {
+foreach (array('course_members_of', 'mask_names', 'course_members_diff') as $fn) {
 	if (!preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $src, $m)) die("$fn not found\n");
 	eval($m[0]);
 }
@@ -36,5 +36,18 @@ check(course_members_of(array(array('userCode' => 'kora', 'involvement' => 'regu
 check(course_members_of(NULL), array(), 'no list');
 check(mask_names(array('a' => array(array('fullName' => 'Jan', 'userCode' => '1')))),
 	array('a' => array(array('fullName' => '***', 'userCode' => '1'))), 'names masked for --dump');
+// versions: what ends and what starts
+$current = array('1|10|student' => array(101, 'mandatory||2000'),
+	'1|11|student' => array(102, 'mandatory||2000'),
+	'2|12|teacher' => array(103, 'regular|mentor|'));
+check(course_members_diff($current, array('1|10|student' => 'mandatory||2000',
+	'1|11|student' => 'mandatory||2000', '2|12|teacher' => 'regular|mentor|')),
+	array(array(), array()), 'no change, no new version');
+check(course_members_diff($current, array('1|10|student' => 'mandatory||2000',
+	'1|11|student' => 'exemption||2000', '1|13|student' => 'mandatory||2000')),
+	array(array(102, 103), array('1|11|student', '1|13|student')),
+	'other involvement, left and joined');
+check(course_members_diff(array(), array('1|10|student' => 'x')), array(array(), array('1|10|student')),
+	'first run');
 exit($failures ? 1 : 0);
 ?>

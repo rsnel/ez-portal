@@ -1656,6 +1656,86 @@ function cleanup_unfinished_pversion($week_id) {
 	if ($last && !$last['pversion_ok']) cleanup_pversion($last['pversion_id']);
 }
 
+// do the tables of the versioned real groups (courses.php) exist?
+function course_versions_exist() {
+	static $exist = NULL;
+	if ($exist === NULL) $exist = (bool)db_single_field(<<<EOQ
+		SELECT COUNT(*) FROM information_schema.columns
+		WHERE table_schema = DATABASE() AND table_name = 'estgrps' AND column_name = 'cversion_id'
+		EOQ);
+	return $exist;
+}
+
+// the version number (1, 2, ...) of a version of the real groups in its
+// project (in the tables the cversion_id itself is used)
+function course_version_number($cversion_id) {
+	return db_single_field(<<<EOQ
+		SELECT COUNT(*) FROM course_versions
+		WHERE sisy_id = ( SELECT sisy_id FROM course_versions WHERE cversion_id = ? )
+		AND cversion_id <= ?
+		EOQ, $cversion_id, $cversion_id);
+}
+
+// couple the best estimated groups to every week of the project whose
+// newest schedule has other ones (after a new version of the real groups)
+function recouple_estgrps_of_sisy($sisy_id) {
+	$weeks = db_all_assoc(<<<EOQ
+		SELECT r.week_id, r.estgrps_id
+		FROM roosters AS r
+		JOIN (
+			SELECT week_id, MAX(rooster_id) rooster_id
+			FROM roosters WHERE rooster_ok = 1 GROUP BY week_id
+		) AS newest USING (week_id, rooster_id)
+		JOIN weeks AS w ON w.week_id = r.week_id
+		WHERE w.sisy_id = ?
+		ORDER BY w.year, w.week
+		EOQ, $sisy_id);
+	$count = 0;
+	foreach ($weeks as $w) {
+		$best = find_optimal_estgrp_for_week($w['week_id']);
+		if (!$best || $best == $w['estgrps_id']) continue;
+		db_begin();
+		couple_best_estgrps_to_week($w['week_id']);
+		db_commit();
+		$count++;
+	}
+	return $count;
+}
+
+// make a set of 'estimated' groups from a version of the real groups: for
+// every group (lesgroep or stamklas) its students in that version (not those
+// with an exemption); returns the estgrps_id
+function mk_course_estgrps($cversion_id) {
+	$version = course_version_number($cversion_id);
+	if (!$version) fatal("cversion_id=$cversion_id does not exist");
+	$sisy_id = db_single_field('SELECT sisy_id FROM course_versions WHERE cversion_id = ?', $cversion_id);
+
+	$old = db_single_field('SELECT estgrps_id FROM estgrps WHERE cversion_id = ?', $cversion_id);
+	if ($old) delete_estgrps($old);
+
+	db_exec('INSERT INTO estgrps ( pversion_id, cversion_id ) VALUES ( NULL, ? )', $cversion_id);
+	$estgrps_id = db_last_insert_id();
+
+	$groups = db_all_assoc(<<<EOQ
+		SELECT c.entity_id, GROUP_CONCAT(DISTINCT p.entity_name) students
+		FROM courses AS c
+		JOIN course_members AS m ON m.course_id = c.course_id
+		JOIN entities AS p ON p.entity_id = m.entity_id
+		WHERE c.sisy_id = ? AND c.entity_id IS NOT NULL
+		AND m.member_role = 'student' AND m.involvement != 'exemption'
+		AND m.member_version_created <= ? AND m.member_version_deleted > ?
+		GROUP BY c.entity_id
+		EOQ, $sisy_id, $cversion_id, $cversion_id);
+	foreach ($groups as $g) {
+		$students = explode(',', $g['students']);
+		$egrp_id = db_get_egrp_id(implode(',', functionalsort($students)), 'search_student_on_name');
+		db_exec('INSERT INTO estgrp2ppl ( estgrps_id, entity_id, egrp_id ) VALUES ( ?, ?, ? )',
+			$estgrps_id, $g['entity_id'], $egrp_id);
+	}
+	echo("made estgrps_id=$estgrps_id from version $version of the real groups (".count($groups)." groups)\n");
+	return $estgrps_id;
+}
+
 // find the estimated groups (made from a complete 'basis' week) that
 // are most suitable for this week: the most recent ones at or before this week
 // in the same schoolInSchoolYear, if there are none, the first ones after it
@@ -1679,6 +1759,13 @@ function couple_best_estgrps_to_week($week_id) {
 // no estimated groups, while there are estimated groups in the project
 // (e.g. because they were made later, from a week after it)
 function weeks_without_estgrps() {
+	$real_groups = course_versions_exist() ? <<<EOQ
+		OR EXISTS (
+			SELECT 1 FROM estgrps
+			JOIN course_versions AS cv USING (cversion_id)
+			WHERE cv.sisy_id = w.sisy_id
+		)
+		EOQ : '';
 	return db_all_assoc(<<<EOQ
 		SELECT r.week_id
 		FROM roosters AS r
@@ -1689,12 +1776,12 @@ function weeks_without_estgrps() {
 		JOIN weeks AS w ON w.week_id = r.week_id
 		JOIN sisys AS s ON s.sisy_id = w.sisy_id
 		WHERE r.estgrps_id IS NULL AND s.sisy_archived != 1
-		AND EXISTS (
+		AND ( EXISTS (
 			SELECT 1 FROM estgrps
 			JOIN pversions USING (pversion_id)
 			JOIN weeks AS w2 USING (week_id)
 			WHERE w2.sisy_id = w.sisy_id
-		)
+		)$real_groups )
 		ORDER BY w.year, w.week
 		EOQ);
 }
@@ -1703,6 +1790,29 @@ function find_optimal_estgrp_for_week($week_id) {
 	$info = db_single_row("SELECT sisy_id, year, week FROM weeks WHERE week_id = ?", $week_id);
 	if (!$info || !$info['year'] || !$info['week']) fatal("week week_id=$week_id is broken");
 	$yw = 100*$info['year'] + $info['week'];
+
+	// the real groups from Zermelo (courses.php) win: the version that was
+	// valid at the end of the week (friday), or the first one for weeks
+	// before the first version
+	if (course_versions_exist()) {
+		$real = db_single_field(<<<EOQ
+			SELECT e.estgrps_id
+			FROM estgrps AS e
+			JOIN course_versions AS cv USING (cversion_id)
+			JOIN weeks AS w ON w.week_id = ?
+			WHERE cv.sisy_id = w.sisy_id
+			AND cv.cversion_created < w.monday_timestamp + INTERVAL 5 DAY
+			ORDER BY cv.cversion_id DESC LIMIT 1
+			EOQ, $week_id);
+		if (!$real) $real = db_single_field(<<<EOQ
+			SELECT e.estgrps_id
+			FROM estgrps AS e
+			JOIN course_versions AS cv USING (cversion_id)
+			WHERE cv.sisy_id = ?
+			ORDER BY cv.cversion_id LIMIT 1
+			EOQ, $info['sisy_id']);
+		if ($real) return $real;
+	}
 
 	return db_single_field(<<<EOQ
 		SELECT estgrps_id
@@ -2260,34 +2370,36 @@ function mk_estgrp_in_bos($estgrps_id, $week_id, $participations_version, $bos_i
 }
 
 function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_rooster = false) {
-	$estgrps = db_single_row("SELECT * FROM estgrps JOIN pversions USING (pversion_id) WHERE estgrps_id = ?", $estgrps_id);
+	$estgrps = db_single_row("SELECT * FROM estgrps LEFT JOIN pversions USING (pversion_id) WHERE estgrps_id = ?", $estgrps_id);
 	if (!$estgrps) fatal("unknown etsgrps");
-	print_r($estgrps);
 	$rooster = db_single_row('SELECT * FROM roosters WHERE rooster_id = ?', $rooster_id);
 	if (!$rooster) fatal("unknown rooster");
-	print_r($rooster);
 
-	$participations_version_info = db_single_row(<<<EOQ
+	// groups from the real groups (courses.php) have no participations of a
+	// week: the students of every appointment come from estgrp2ppl only
+	$real = ($estgrps['pversion_id'] === NULL);
+
+	if (!$real) $participations_version_info = db_single_row(<<<EOQ
 		SELECT COUNT(pversion_id) version, BIT_AND(pversion_ok) ok
 		FROM pversions WHERE pversion_id <= ? AND week_id = {$estgrps['week_id']}
 		EOQ, $estgrps['pversion_id']);
-	print_r($participations_version_info);
-	if ($participations_version_info['version'] == 0) fatal("pversion not found");
-	$participations_version = $participations_version_info['version'];
-	if (!$participations_version_info['ok'] && !$allow_unfinalized_rooster)
-		fatal("pversion broken");
+	if (!$real) {
+		if ($participations_version_info['version'] == 0) fatal("pversion not found");
+		$participations_version = $participations_version_info['version'];
+		if (!$participations_version_info['ok'] && !$allow_unfinalized_rooster)
+			fatal("pversion broken");
+	}
 
 	$rooster_version_info = db_single_row(<<<EOQ
 		SELECT COUNT(rooster_id) version, BIT_AND(rooster_ok) ok
 		FROM roosters WHERE rooster_id <= ? AND week_id = {$rooster['week_id']}
 		EOQ, $rooster_id);
 
-	print_r($rooster_version_info);
 	if ($rooster_version_info['version'] == 0) fatal("rooster not found");
 	$rooster_version = $rooster_version_info['version'];
 	if (!$rooster_version_info['ok'] && !$allow_unfinalized_rooster) fatal('rooster broken');
 
-	$groupsstudents = db_all_assoc_rekey(<<<EOQ
+	$groupsstudents = $real ? array() : db_all_assoc_rekey(<<<EOQ
 		SELECT groups_egrp_id, students_egrp_id FROM participations
 		JOIN log USING (appointment_instance_zid, week_id)
 		JOIN appointments USING (appointment_id)
@@ -2313,8 +2425,16 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 		EOQ);
 
 	$missing = array();
+	$made = array();	// groups_egrp_id => students egrp_id (made once per coupling)
 	foreach ($appointments as $appointment) {
-		if (isset($groupsstudents[$appointment['groups_egrp_id']])) {
+		if (isset($made[$appointment['groups_egrp_id']])) {
+			db_exec(<<<EOQ
+				INSERT IGNORE INTO egrps2appointments
+					( estgrps_id, appointment_id, egrp_id )
+				VALUES ( ?, ?, ? )
+				EOQ, $estgrps_id, $appointment['appointment_id'],
+				$made[$appointment['groups_egrp_id']]);
+		} else if (isset($groupsstudents[$appointment['groups_egrp_id']])) {
 			db_exec(<<<EOQ
 				INSERT IGNORE INTO egrps2appointments
 					( estgrps_id, appointment_id, egrp_id )
@@ -2352,6 +2472,7 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 			}
 			if (count($students) == 0) {
 				/* storing empty group, because we don't have any data */
+				$made[$appointment['groups_egrp_id']] = $empty_egrp_id;
 				db_exec(<<<EOQ
 					INSERT IGNORE INTO egrps2appointments
 						( estgrps_id, appointment_id, egrp_id )
@@ -2365,6 +2486,7 @@ function couple_estgrps_to_rooster($rooster_id, $estgrps_id, $allow_unfinalized_
 				}
 				$lln = implode(',', functionalsort($lln));
 				$egrp_id = db_get_egrp_id($lln, 'search_student_on_name');
+				$made[$appointment['groups_egrp_id']] = $egrp_id;
 				db_exec(<<<EOQ
 					INSERT IGNORE INTO egrps2appointments
 						( estgrps_id, appointment_id, egrp_id )
