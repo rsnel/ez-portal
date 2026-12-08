@@ -213,6 +213,7 @@ function find_entity($name) {
 	return NULL;
 }
 
+$student_groups = '';
 $result = find_entity($qs[0]);
 if ($qs[0] == '*') {
 	$entity_type = '*';
@@ -390,6 +391,7 @@ case 'PERSOON':
 				 <span class="unknown">$estgrps_comment</span>
 				EOQ;
 		}
+		$student_groups = student_groups_html($entity_id, $estgrps_id, $entity_multiple);
 	}
 	if ($isWhat['isEmployee']) {
 		$data = master_query($entity_id, 'teachers', $rooster_version,
@@ -415,6 +417,32 @@ default:
 $data = db_build_assoc_rekey($data);
 
 cont:
+
+// the lesgroepen of one or more students (in the basisgroepen coupled to the
+// week) as links; with more students one line per student
+function student_groups_html($entity_ids, $estgrps_id, $multiple) {
+	if (!$estgrps_id) return '';
+	$rows = db_all_assoc(<<<EOQ
+		SELECT s.entity_name student,
+			GROUP_CONCAT(DISTINCT g.entity_name ORDER BY g.entity_name) grps
+		FROM estgrp2ppl AS ep
+		JOIN entities AS g ON g.entity_id = ep.entity_id AND g.entity_type = 'LESGROEP'
+		JOIN entities2egrps AS e2e ON e2e.egrp_id = ep.egrp_id
+		JOIN entities AS s ON s.entity_id = e2e.entity_id
+		WHERE ep.estgrps_id = ? AND e2e.entity_id IN ( $entity_ids )
+		GROUP BY s.entity_id
+		ORDER BY s.entity_name
+		EOQ, $estgrps_id);
+	if (!count($rows)) return '';
+	$out = '';
+	foreach ($rows as $r) {
+		$links = implode(', ', array_map(function ($g) {
+			return make_link($g, display_group($g)); }, explode(',', $r['grps'])));
+		$out .= '<div class="lesgroepen">'.($multiple ? make_link($r['student']).': ' : 'lesgroepen: ').
+			$links.'</div>';
+	}
+	return $out;
+}
 
 function make_link($target, $text = NULL) {
 	global $link_tail, $link_tail_tail;
@@ -635,6 +663,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 		if ($bw == 'b') echo('Basisrooster');
 		else echo('Weekrooster');
 		?> van <?=$type?><?php
+		if ($student_groups != '') echo($student_groups);
 	} 
 	if ($entity_type == 'LESGROEP' || $entity_type == 'STAMKLAS') { ?>
 </form>

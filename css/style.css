@@ -385,3 +385,8 @@ p.lijst {
 table.info tr.grijs td, table.info tr.grijs a {
 	color: #909090;
 }
+/* the lesgroepen of the student(s) under the heading of the schedule */
+.lesgroepen {
+        font-size: 12px;
+        margin: 2px 0px;
+}
