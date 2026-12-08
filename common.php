@@ -1802,14 +1802,14 @@ function find_optimal_estgrp_for_week($week_id) {
 			JOIN weeks AS w ON w.week_id = ?
 			WHERE cv.sisy_id = w.sisy_id
 			AND cv.cversion_created < w.monday_timestamp + INTERVAL 5 DAY
-			ORDER BY cv.cversion_id DESC LIMIT 1
+			ORDER BY cv.cversion_id DESC
 			EOQ, $week_id);
 		if (!$real) $real = db_single_field(<<<EOQ
 			SELECT e.estgrps_id
 			FROM estgrps AS e
 			JOIN course_versions AS cv USING (cversion_id)
 			WHERE cv.sisy_id = ?
-			ORDER BY cv.cversion_id LIMIT 1
+			ORDER BY cv.cversion_id
 			EOQ, $info['sisy_id']);
 		if ($real) return $real;
 	}
