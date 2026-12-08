@@ -75,6 +75,15 @@ function course_group_entity($course) {
 
 $sisys = db_all_assoc('SELECT sisy_id, sisy_zid, sisy_year, sisy_project FROM sisys WHERE sisy_archived != 1 ORDER BY sisy_id');
 
+// first check the token itself (like curl .../api/partners/~me)
+list($code, $json, $ret) = zportal_partner_request('partners/~me', array());
+if ($code == 401) fatal('the portal does not accept the partner token (HTTP 401); '.partner_token_hint().
+	' (it should be the access_token from the answer of /api/oauth/token)');
+if ($code != 200) fatal("partners/~me gave HTTP $code: $ret");
+$me = dereference($json, 'response', 'data', 0);
+echo('partner: '.dereference($me, 'name').', roosterprojecten: '.implode(', ', array_map(function ($s) {
+	return $s['id'].' ('.$s['schoolYear'].')'; }, dereference($me, 'schoolInSchoolYears')))."\n");
+
 if (isset($options['--dump'])) {
 	foreach ($sisys as $sisy) {
 		list($code, $json, $ret) = zportal_partner_request('courses',

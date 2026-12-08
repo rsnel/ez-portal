@@ -201,14 +201,28 @@ function zportal_POST_json($command) {
 }
 
 
+// the partner token from config PARTNER_TOKEN, without spaces, newlines and
+// quotes around it (they are easily copied along with it)
+function partner_token() {
+	$token = trim(config('PARTNER_TOKEN'), " \t\n\r\0\x0B\"'");
+	if ($token == '') fatal('no partner token, set it with ./setconfig.php PARTNER_TOKEN ...');
+	return $token;
+}
+
+// a short description of the partner token for messages (not the token itself)
+function partner_token_hint() {
+	$token = partner_token();
+	return 'the token in PARTNER_TOKEN starts with '.substr($token, 0, 4).'... and is '.
+		strlen($token).' characters long';
+}
+
 // requests with the partner token (config PARTNER_TOKEN, see courses.php):
 // the new API path /api/ (without v3), the token in an Authorization header,
 // a separate cURL handle, so the employee token of the sync is not touched;
 // returns array(HTTP code, decoded json or NULL, raw body)
 function zportal_partner_request($command, $args) {
 	static $pch = NULL;
-	$token = config('PARTNER_TOKEN');
-	if ($token == '') fatal('no partner token, set it with ./setconfig.php PARTNER_TOKEN ...');
+	$token = partner_token();
 	if ($pch === NULL) {
 		if (!($pch = curl_init())) fatal('error initializing cURL');
 		curl_setopt($pch, CURLOPT_RETURNTRANSFER, true);
