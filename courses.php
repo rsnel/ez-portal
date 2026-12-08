@@ -254,11 +254,13 @@ foreach ($sisys as $sisy) {
 		"$matched coupled to a group, ".count($desired)." memberships".
 		(count($unmatched) ? '; not found as group: '.implode(', ', array_slice(array_unique($unmatched), 0, 15)).
 			(count($unmatched) > 15 ? ', ...' : '') : '')."\n");
-	if ($cversion_id) {
+	if ($cversion_id)
 		echo('  new version v'.course_version_number($cversion_id).': '.count($start).' new, '.
 			count($end).' ended or changed'."\n");
-		echo('  weeks coupled again: '.recouple_estgrps_of_sisy($sisy['sisy_id'])."\n");
-	} else echo("  no changes\n");
+	else echo("  no changes\n");
+	// always, also without a new version (e.g. after an interrupted run):
+	// only the weeks whose best set of basisgroepen is not coupled yet
+	echo('  weeks coupled again: '.recouple_estgrps_of_sisy($sisy['sisy_id'])."\n");
 }
 
 lock_release('appointments');
