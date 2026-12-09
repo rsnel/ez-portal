@@ -693,6 +693,97 @@ function schedule_week_grid($items, $bw, $sisy_id, $thismonday, $days = array(1,
 	}
 	return schedule_grid(array_values($columns), $headers, $sisy_id, count($days) == 1 ? ' eendag' : '');
 }
+// the members (entity_ids) of the egrps (sets of students) of the lessons
+function schedule_egrp_members($data) {
+	$egrps = array();
+	foreach ($data as $les) {
+		$egrps[(int)$les['f_base_students_egrp_id']] = 1;
+		$egrps[(int)$les['f_week_students_egrp_id']] = 1;
+	}
+	unset($egrps[0]);
+	if (!count($egrps)) return array();
+	$in = implode(',', array_keys($egrps));
+	$out = array();
+	foreach (db_all_assoc("SELECT egrp_id, GROUP_CONCAT(entity_id) members FROM entities2egrps WHERE egrp_id IN ( $in ) GROUP BY egrp_id") as $r)
+		$out[$r['egrp_id']] = array_flip(explode(',', $r['members']));
+	return $out;
+}
+
+// the lessons of one student out of the lessons of a group of students
+// (schedule_data of the group): as if the schedule of only that student
+// was asked for
+function schedule_student_data($data, $student_id, $members) {
+	$out = array();
+	foreach ($data as $id => $les) {
+		$b = (int)$les['f_base_students_egrp_id'];
+		$w = (int)$les['f_week_students_egrp_id'];
+		$les['f_base_match'] = (int)isset($members[$b][$student_id]);
+		$les['f_week_match'] = (int)isset($members[$w][$student_id]);
+		if ($les['f_base_match'] || $les['f_week_match']) $out[$id] = $les;
+	}
+	return $out;
+}
+
+// the lessons that a student really has (items of schedule_lessons): not
+// cancelled or moved away, and (in the weekrooster) not unenrolled
+function schedule_attended($items) {
+	$out = array();
+	foreach ($items as $item) {
+		if (in_array($item['status'], array('uitval', 'verplaatstnaar'))) continue;
+		if ($item['mark'] == 'uitgeschreven') continue;
+		$out[] = $item;
+	}
+	return $out;
+}
+
+// the tussenuren of a student per day (1..5): the lesson periods (of the
+// time axis) without a lesson between the first and the last lesson of the
+// day; the column of the axis is the one that fits the lessons best; without
+// a time axis every 40 minutes count as one
+function schedule_tussenuren($items, $axis) {
+	// the column with the most lessons that start on one of its periods
+	$best = NULL;
+	$best_hits = -1;
+	foreach ($axis['entries'] as $c => $entries) {
+		$hits = 0;
+		foreach ($items as $item) if (isset($entries[$item['start']])) $hits++;
+		if ($hits > $best_hits) { $best = $c; $best_hits = $hits; }
+	}
+	$periods = array();	// array(start, end) of the lesson periods
+	if ($best !== NULL) {
+		$starts = array_keys($axis['entries'][$best]);
+		foreach ($starts as $i => $start) {
+			if (!ctype_digit((string)$axis['entries'][$best][$start])) continue;
+			$end = isset($starts[$i + 1]) ? $starts[$i + 1] : $axis['end'];
+			if ($end === NULL) $end = $start + 2400;
+			$periods[] = array($start, $end);
+		}
+	}
+
+	$out = array(1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0);
+	$days = array();
+	foreach ($items as $item) $days[$item['day']][] = array($item['start'], $item['end']);
+	foreach ($days as $day => $list) {
+		sort($list);
+		// merge overlapping lessons
+		$merged = array();
+		foreach ($list as $iv) {
+			if (count($merged) && $iv[0] <= $merged[count($merged) - 1][1])
+				$merged[count($merged) - 1][1] = max($merged[count($merged) - 1][1], $iv[1]);
+			else $merged[] = $iv;
+		}
+		for ($i = 1; $i < count($merged); $i++) {
+			$from = $merged[$i - 1][1];
+			$to = $merged[$i][0];
+			if (count($periods)) {
+				// a minute of slack: lessons that end a little late or start early
+				foreach ($periods as $p) if ($p[0] >= $from - 60 && $p[1] <= $to + 60) $out[$day]++;
+			} else $out[$day] += intdiv($to - $from + 120, 2400);
+		}
+	}
+	return $out;
+}
+
 // a key in a url (json.php, ical.php) that gives access like the cookie of
 // $access_info, for programs and calendars that can't use the cookie:
 // <access_id>-<hmac>; it stops working when the access token is removed

@@ -441,3 +441,6 @@ table.matrix th, table.matrix td {
 table.matrix tr:nth-child(even) td {
 	background-color: #f4f4f4;
 }
+td.getal {
+	text-align: right;
+}

@@ -175,6 +175,20 @@ function stub_db($kind, $q, $args) {
 		}
 		return $out;
 	}
+	// tussenuren: members of egrps, info of students
+	if ($has('SELECT egrp_id, GROUP_CONCAT(entity_id) members FROM entities2egrps')) {
+		preg_match('/egrp_id IN \( ([0-9,]+) \)/', $q1, $m);
+		$out = array();
+		foreach (explode(',', $m[1]) as $e) { $ms = stub_egrp_members($e); if (count($ms)) $out[] = array('egrp_id' => $e, 'members' => implode(',', $ms)); }
+		return $out;
+	}
+	if ($has('SELECT e.entity_id, e.entity_name, u.firstName, u.prefix, u.lastName, u.isStudent FROM entities AS e')) {
+		preg_match('/IN \( ([0-9,]+) \)/', $q1, $m);
+		$out = array();
+		foreach (explode(',', $m[1]) as $id) $out[] = array_intersect_key(stub_entity_row($id) + stub_user_row($id),
+			array_flip(array('entity_id', 'entity_name', 'firstName', 'prefix', 'lastName', 'isStudent')));
+		return $out;
+	}
 	// courses
 	if ($has('SELECT cversion_id FROM estgrps WHERE estgrps_id = ?')) return 7;
 	if ($has('SELECT COUNT(*) FROM course_versions WHERE sisy_id = ( SELECT')) return 2;

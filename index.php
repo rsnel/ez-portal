@@ -227,6 +227,12 @@ EOQ
 			if (!$entity_multiple) {
 				$type .= $student_groups;
 				$student_groups = '';
+				// the number of tussenuren in this week
+				$t = array_sum(schedule_tussenuren(schedule_attended(schedule_lessons($data, $bw,
+					$ctx['empty_egrp_id'])), project_time_axis($sisy_id)));
+				$type .= ' <a class="tussenuren noprint" href="tussenuren.php?q='.urlencode($entity_name).
+					'&amp;bw='.$bw.'&amp;wk='.($safe_week == $default_week ? '' : $safe_week).'">('.$t.
+					' tussenu'.($t == 1 ? 'ur' : 'ren').')</a>';
 			}
 			if (!$estgrps_id) {
 				$type .= ' <span class="unknown">door nog ontbrekende informatie kunnen '.
