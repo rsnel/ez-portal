@@ -2,7 +2,7 @@
 <?php
 // run with: php tests/test_display.php
 $common = file_get_contents(dirname(__FILE__).'/../common.php');
-$index = file_get_contents(dirname(__FILE__).'/../index.php');
+$index = file_get_contents(dirname(__FILE__).'/../schedule.php');
 function htmlenc($s) { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }
 $config = array('TEACHERS_UPPERCASE' => 'true', 'GROUPS_UPPERCASE' => 'true',
 	'SUBJECTS_SPELLING' => 'wisA,wisB,wisC,wisD,wisN,wisT,wisM', 'HIDE_SUBJECTS' => 'teamverg, verg');

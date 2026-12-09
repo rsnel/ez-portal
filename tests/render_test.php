@@ -35,11 +35,9 @@ $a = strpos($common, '// which versions are shown in the basisrooster');
 $b = strpos($common, 'function master_query(');
 eval(substr($common, $a, $b - $a));
 
+eval('?>'.file_get_contents("$repo/schedule.php"));
 $index = file_get_contents("$repo/index.php");
-$a = strpos($index, 'function make_link(');
-$b = strpos($index, '$empty_egrp_id =');
-eval(substr($index, $a, $b - $a));
-$a = strpos($index, "<?php\n\t// decide for every version");
+$a = strpos($index, "<?php\n\t// the lessons as blocks");
 $b = strpos($index, "<?php if (\$bw == 'w') { ?>");
 $render = substr($index, $a, $b - $a);
 
@@ -47,7 +45,13 @@ $week_id = 10; $rooster_version = 1; $sisy_id = 2;
 $link_tail = '&amp;bw='.$bw.'&amp;wk=">'; $link_tail_tail = '';
 // ENTITY=...: whose schedule (default room 153, then the room is left out)
 $entity_name = getenv('ENTITY') !== false ? getenv('ENTITY') : '153'; $entity_type = 'LOKAAL'; $entity_multiple = 0;
-$empty_egrp_id = 1;
+$ctx = array('empty_egrp_id' => 1);
+// DY=1..5: the day view
+$dy = getenv('DY') ? (int)getenv('DY') : NULL;
+$_GET['q'] = getenv('DY') ? '153' : '';
+$bw_global = $bw; $safe_week = 50; $default_week = 50;
+function schedule_url($d, $wk = NULL) { return "?q=153&amp;dy=$d"; }
+$day_link = getenv('DY') ? 'schedule_url' : NULL;
 $thismonday = mktime(0, 0, 0, 12, 7, 2026);
 
 // OVC bovenbouw times

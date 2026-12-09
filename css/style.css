@@ -199,7 +199,7 @@ div.tablemarkup > table * td, div.tablemarkup > table * th {
 	/* horizontal room between lessons next to each other, and between the
 	   lessons and the column lines */
 	--tussenruimte: 2px;
-	grid-template-columns: calc(var(--tijd) + var(--kolommen, 1) * var(--uur)) repeat(5, minmax(0, 1fr));
+	grid-template-columns: calc(var(--tijd) + var(--kolommen, 1) * var(--uur)) repeat(var(--dagen, 5), minmax(0, 1fr));
 	border: 1px solid black;
 }
 #rooster.tijden .kop {
@@ -389,4 +389,31 @@ table.info tr.grijs td, table.info tr.grijs a {
 div.lesgroepen {
         font-size: 12px;
         margin: 2px 0px;
+}
+/* the days of the week as links above the schedule */
+.dagen {
+	margin: 4px 0px;
+}
+.dagen a {
+	padding: 1px 6px;
+	border: 1px solid #ccc;
+	border-radius: 3px;
+}
+.dagen a.gekozen {
+	background-color: #ddd;
+	font-weight: bold;
+}
+/* the headers of the days are links to the day (and back to the week) */
+#rooster.tijden .kop a {
+	color: black;
+}
+/* one day: not wider than needed for a readable day */
+#rooster.tijden.eendag {
+	max-width: 600px;
+}
+/* small screens: less around the schedule */
+@media (max-width: 700px) {
+	#q {
+		width: 12em;
+	}
 }
