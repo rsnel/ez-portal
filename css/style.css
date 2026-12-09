@@ -429,3 +429,15 @@ table.vrij td {
 	padding: 1px 6px;
 	vertical-align: top;
 }
+/* matrix.php */
+table.matrix {
+	border-collapse: collapse;
+}
+table.matrix th, table.matrix td {
+	border: 1px solid #ccc;
+	padding: 1px 4px;
+	white-space: nowrap;
+}
+table.matrix tr:nth-child(even) td {
+	background-color: #f4f4f4;
+}

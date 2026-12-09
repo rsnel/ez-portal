@@ -29,6 +29,9 @@ $stub_entities = array(
 // students of the groups (also the basisgroepen: egrp 100 + entity_id)
 $stub_members = array(20 => array(10, 11), 21 => array(11, 12), 22 => array(10), 25 => array(10, 12),
 	23 => array(10, 11, 12), 24 => array());
+// courses (COURSES=1): group entity => array(array(subject, teacher), ...)
+$stub_courses = array(20 => array(array('wisB', 1)), 21 => array(array('wisB', 2)), 22 => array(array('re', 3)),
+	25 => array(array('wisB', 1)), 23 => array(array('ne', 2), array('lo', 3)));
 $stub_access = array('tok-snel' => array(1, 1), 'tok-12345' => array(2, 10));
 
 function stub_entity_row($id) {
@@ -98,7 +101,7 @@ function stub_db($kind, $q, $args) {
 	$has = function ($s) use ($q1) { return strpos($q1, $s) !== false; };
 
 	if ($kind == 'exec') return 0;
-	if ($has('information_schema')) return (getenv('COURSES') && $has("'course")) ? 1 : 0;
+	if ($has('information_schema')) return (getenv('COURSES') && ($has("'course") || $has("'cversion_id'"))) ? 1 : 0;
 	if ($has('SELECT config_key, config_value FROM config')) return array();
 	if ($has('FROM access JOIN entities USING (entity_id) JOIN users')) {
 		foreach ($stub_access as $tok => $a) {
@@ -169,6 +172,28 @@ function stub_db($kind, $q, $args) {
 			$out[] = array('entity_name' => $e[0], 'entity_type' => $e[1], 'isStudent' => isset($e[3]) ? $e[3] : NULL,
 				'isEmployee' => isset($e[2]) ? $e[2] : NULL, 'firstName' => isset($e[4]) ? $e[4] : NULL,
 				'prefix' => isset($e[5]) ? $e[5] : NULL, 'lastName' => isset($e[6]) ? $e[6] : NULL);
+		}
+		return $out;
+	}
+	// courses
+	if ($has('SELECT cversion_id FROM estgrps WHERE estgrps_id = ?')) return 7;
+	if ($has('SELECT COUNT(*) FROM course_versions WHERE sisy_id = ( SELECT')) return 2;
+	if ($has('SELECT GROUP_CONCAT(DISTINCT m.entity_id) FROM courses AS c')) {
+		preg_match('/c\.entity_id IN \( ([0-9,]+) \)/', $q1, $m);
+		$out = array();
+		foreach (explode(',', $m[1]) as $g) if (isset($stub_members[$g])) $out = array_merge($out, $stub_members[$g]);
+		return implode(',', array_unique($out));
+	}
+	if ($has('FROM course_members AS m JOIN courses AS c ON c.course_id = m.course_id AND c.sisy_id = ?')) {
+		global $stub_courses;
+		preg_match('/m\.entity_id IN \( ([0-9,]+) \)/', $q1, $m);
+		$out = array();
+		foreach (explode(',', $m[1]) as $st) foreach ($stub_courses as $g => $cs) {
+			if (!in_array($st, $stub_members[$g])) continue;
+			foreach ($cs as $c) $out[] = array('student' => $stub_entities[$st][0], 'firstName' => $stub_entities[$st][4],
+				'prefix' => $stub_entities[$st][5], 'lastName' => $stub_entities[$st][6],
+				'grp' => $stub_entities[$g][0], 'grp_type' => $stub_entities[$g][1], 'subject_code' => $c[0],
+				'teacher' => $stub_entities[$c[1]][0]);
 		}
 		return $out;
 	}

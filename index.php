@@ -278,7 +278,10 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 <input type="submit" value="Zoek:">
 <input id="q" placeholder="llnr, groep, /vak, afk, lok, categorie of *" size="40" name="q"><?php if ($_GET['q'] != '') { if ($entity_type === '') echo(' <span class="error">Zoekterm "'.htmlenc($_GET['q']).'" niet gevonden.</span>'); else echo(' of kijk in de '.make_link('', 'lijst').', '.
 	'<a href="naast.php?q='.urlencode($entity_type == '*' ? 'lokalen' : $_GET['q']).'&amp;bw='.$bw.'&amp;wk='.
-	($safe_week == $default_week ? '' : $safe_week).($dy ? '&amp;dy='.$dy : '').'" title="roosters per dag naast elkaar, ook: alle lokalen">naast elkaar</a>.'); } ?>
+	($safe_week == $default_week ? '' : $safe_week).($dy ? '&amp;dy='.$dy : '').'" title="roosters per dag naast elkaar, ook: alle lokalen">naast elkaar</a>'.
+	(in_array($entity_type, array('STAMKLAS', 'LESGROEP', 'CATEGORIE')) || ($entity_type == 'PERSOON' && !empty($isWhat['isStudent'])) ?
+		', <a href="matrix.php?q='.urlencode($_GET['q']).'&amp;wk='.($safe_week == $default_week ? '' : $safe_week).'" title="welke docent geeft welke leerling welk vak">matrix</a>, '.
+		'<a href="tussenuren.php?q='.urlencode($_GET['q']).'&amp;bw='.$bw.'&amp;wk='.($safe_week == $default_week ? '' : $safe_week).'" title="tussenuren per leerling">tussenuren</a>' : '').'.'); } ?>
 <input type="hidden" name="bw" value="<?=$bw?>">
 <?php if ($default_week == $safe_week) { ?>
 <input type="hidden" name="wk" value="">
