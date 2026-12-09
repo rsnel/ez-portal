@@ -20,6 +20,7 @@ function html_start($title = '', $script = '') {
 <script src="js/uitklap.js"></script>
 <script src="js/tijdas.js"></script>
 <script src="js/dag.js"></script>
+<script src="js/zoek.js"></script>
 <?php if ($script) { ?>
 <script>
 //<![CDATA[

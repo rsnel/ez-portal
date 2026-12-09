@@ -158,6 +158,20 @@ function stub_db($kind, $q, $args) {
 			$out[] = array('student' => $stub_entities[$s][0], 'grp' => $stub_entities[$g][0], 'entity_type' => $stub_entities[$g][1]);
 		return $out;
 	}
+	// search.php
+	if ($has('FROM entities AS e JOIN entity_zids AS z')) {
+		$like = strtolower(trim($args[1], '%'));
+		$out = array();
+		foreach ($stub_entities as $id => $e) {
+			$full = isset($e[4]) ? strtolower(trim("$e[4] $e[5] $e[6]")) : '';
+			$byname = $full != '' && strpos($full, $like) !== false && (!empty($e[2]) || $args[2]);
+			if (strpos(strtolower($e[0]), $like) === false && !$byname) continue;
+			$out[] = array('entity_name' => $e[0], 'entity_type' => $e[1], 'isStudent' => isset($e[3]) ? $e[3] : NULL,
+				'isEmployee' => isset($e[2]) ? $e[2] : NULL, 'firstName' => isset($e[4]) ? $e[4] : NULL,
+				'prefix' => isset($e[5]) ? $e[5] : NULL, 'lastName' => isset($e[6]) ? $e[6] : NULL);
+		}
+		return $out;
+	}
 	// lists of entities of a type
 	if ($has('FROM entities') && $has('JOIN entity_zids') && preg_match("/entity_type = '([A-Z]+)'/", $q1, $m) && $kind == 'all') {
 		$out = array();
