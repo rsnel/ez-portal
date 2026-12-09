@@ -46,6 +46,7 @@ function naast_url($d, $wk = NULL) {
 // links in the lessons go to the schedule (index.php) of the same week
 $link_tail = '&amp;bw='.$bw.'&amp;wk='.($safe_week == $default_week ? '' : $safe_week).'&amp;dy='.$dy.'">';
 $link_tail_tail = '';
+$link_base = 'index.php';
 function index_link($target, $text = NULL) {
 	global $link_tail;
 	return '<a href="index.php?q='.urlencode($target).$link_tail.($text !== NULL ? $text : htmlenc($target)).'</a>';

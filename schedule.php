@@ -283,9 +283,11 @@ function student_groups_html($entity_ids, $estgrps_id, $multiple) {
 	return $out;
 }
 
+// a link to the schedule of $target; $link_base: the page ('' is the page
+// itself, naast.php links to index.php)
 function make_link($target, $text = NULL) {
-	global $link_tail, $link_tail_tail;
-	return '<a href="?q='.urlencode($target).$link_tail.($text?$text:$target).'</a>';
+	global $link_tail, $link_tail_tail, $link_base;
+	return '<a href="'.$link_base.'?q='.urlencode($target).$link_tail.($text?$text:$target).'</a>';
 }
 
 // a comma separated list as it is shown on one line of a lesson

@@ -189,6 +189,17 @@ function stub_db($kind, $q, $args) {
 			array_flip(array('entity_id', 'entity_name', 'firstName', 'prefix', 'lastName', 'isStudent')));
 		return $out;
 	}
+	// student_groups_html: subjects in stamklasverband
+	if ($has('SELECT s.entity_name student, g.entity_name stamklas, GROUP_CONCAT(DISTINCT c.subject_code')) {
+		global $stub_courses;
+		preg_match('/m\.entity_id IN \( ([0-9,]+) \)/', $q1, $m);
+		$out = array();
+		foreach (explode(',', $m[1]) as $st) foreach ($stub_courses as $g => $cs)
+			if ($stub_entities[$g][1] == 'STAMKLAS' && in_array($st, $stub_members[$g]))
+				$out[] = array('student' => $stub_entities[$st][0], 'stamklas' => $stub_entities[$g][0],
+					'subjects' => implode(',', array_column($cs, 0)));
+		return $out;
+	}
 	// courses
 	if ($has('SELECT cversion_id FROM estgrps WHERE estgrps_id = ?')) return 7;
 	if ($has('SELECT COUNT(*) FROM course_versions WHERE sisy_id = ( SELECT')) return 2;
@@ -219,9 +230,9 @@ function stub_db($kind, $q, $args) {
 		return $out;
 	}
 	if ($has('SELECT GROUP_CONCAT(entity_id) FROM entity_zids WHERE sisy_id = ? AND bos_id = ? AND parent_entity_id IN')) return '20,21';
-	if ($kind == 'field') { fwrite(STDERR, "UNHANDLED field: $q1\n"); return NULL; }
-	if ($kind == 'row') { fwrite(STDERR, "UNHANDLED row: $q1\n"); return NULL; }
-	fwrite(STDERR, "UNHANDLED $kind: $q1\n");
+	if ($kind == 'field') { error_log("UNHANDLED field: $q1"); return NULL; }
+	if ($kind == 'row') { error_log("UNHANDLED row: $q1"); return NULL; }
+	error_log("UNHANDLED $kind: $q1");
 	return array();
 }
 ?>
