@@ -417,3 +417,15 @@ div.lesgroepen {
 		width: 12em;
 	}
 }
+/* naast.php: many columns next to each other, scroll sideways if needed */
+.naast-scroll {
+	overflow-x: auto;
+}
+#rooster.tijden.naast {
+	grid-template-columns: calc(var(--tijd) + var(--kolommen, 1) * var(--uur)) repeat(var(--dagen, 5), minmax(110px, 1fr));
+	min-width: min-content;
+}
+table.vrij td {
+	padding: 1px 6px;
+	vertical-align: top;
+}

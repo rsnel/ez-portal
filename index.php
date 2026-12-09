@@ -276,7 +276,9 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 <p><div class="noprint" style="float: left">
 <form id="search" method="GET" name="search" accept-charset="UTF-8">
 <input type="submit" value="Zoek:">
-<input id="q" placeholder="llnr, groep, /vak, afk, lok, categorie of *" size="40" name="q"><?php if ($_GET['q'] != '') { if ($entity_type === '') echo(' <span class="error">Zoekterm "'.htmlenc($_GET['q']).'" niet gevonden.</span>'); else echo(' of kijk in de '.make_link('', 'lijst').'.'); } ?>
+<input id="q" placeholder="llnr, groep, /vak, afk, lok, categorie of *" size="40" name="q"><?php if ($_GET['q'] != '') { if ($entity_type === '') echo(' <span class="error">Zoekterm "'.htmlenc($_GET['q']).'" niet gevonden.</span>'); else echo(' of kijk in de '.make_link('', 'lijst').', '.
+	'<a href="naast.php?q='.urlencode($entity_type == '*' ? 'lokalen' : $_GET['q']).'&amp;bw='.$bw.'&amp;wk='.
+	($safe_week == $default_week ? '' : $safe_week).($dy ? '&amp;dy='.$dy : '').'" title="roosters per dag naast elkaar, ook: alle lokalen">naast elkaar</a>.'); } ?>
 <input type="hidden" name="bw" value="<?=$bw?>">
 <?php if ($default_week == $safe_week) { ?>
 <input type="hidden" name="wk" value="">
@@ -327,6 +329,7 @@ html_start($_SERVER['EZ_PORTAL_INSTITUTION'], <<<EOS
 <?php foreach ($res_lok as $entity_name) { echo(' '.make_link($entity_name)); }; ?>
 <!--<p>Vakken:
 <?php foreach ($res_vak as $entity_name) { echo(' '.make_link($entity_name, substr($entity_name, 1))); }; ?>-->
+<p>Lokalen naast elkaar, met de vrije lokalen per uur: <a href="naast.php?q=lokalen">alle lokalen</a>
 <p>Afdelingen:
 <?php foreach ($res_cat as $entity_name) { echo(' '.make_link($entity_name, display_group($entity_name))); }; ?><p>
 <?php
