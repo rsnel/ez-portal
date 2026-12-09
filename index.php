@@ -394,6 +394,13 @@ laatste synchronisatie <?=$weeks[$week_id]['last_sync']?>.
 <a href="browse.php">[info: roosterprojecten, weken, groepen, docenten, lokalen]</a>,
 <a href="forget_access_token.php">[cookie van <?=$access_info['entity_name']?> verwijderen]</a>,
 <?php $hash = md5(config('PERMALINK_SECRET').$access_info['access_token']); ?> persoonlijke link:
-<a href="permalink.php?access_id=<?=$access_info['access_id']?>&amp;hash=<?=$hash?>">ez-portal.nl/ovc</a>
+<a href="permalink.php?access_id=<?=$access_info['access_id']?>&amp;hash=<?=$hash?>">ez-portal.nl/ovc</a><?php
+// the schedule that is shown as a feed for a calendar app (iCal) and as
+// JSON, with the key of this cookie (see feed_key() in schedule.php)
+$feed_base = 'https://'.$_SERVER['HTTP_HOST'].rtrim(dirname($_SERVER['PHP_SELF']), '/').'/';
+$feed_q = ($entity_type !== '' && $_GET['q'] != $access_info['entity_name']) ? '&amp;q='.urlencode($_GET['q']) : '';
+$feed_key = feed_key($access_info); ?>,
+<a href="<?=$feed_base?>ical.php?key=<?=$feed_key.$feed_q?>" title="link om dit rooster in je agenda-app te abonneren (geheim houden: geeft toegang tot het rooster)">[agenda]</a>,
+<a href="<?=$feed_base?>json.php?key=<?=$feed_key.$feed_q?>&amp;wk=<?=$safe_week == $default_week ? '' : $safe_week?>&amp;bw=<?=$bw?>">[json]</a>
 </span>
 <?php html_end(); ?>

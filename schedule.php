@@ -502,14 +502,24 @@ function schedule_lessons($data, $bw, $empty_egrp_id) {
 // lesson (klas/vak or lesgroep, teachers, rooms; what is left out, e.g. the
 // teacher in the schedule of that teacher, makes the next lines come up),
 // the comment and the enrollment mark
-function schedule_block($item, $bw) {
-	$les = $item['les'];
+function schedule_lines($les) {
 	$line = array(array(), array(), array());
 	add_lv($line[0], $les['f_groups'], $les['f_subjects']);
 	add($line[1], $les['f_teachers'], '', 'display_teacher');
 	add($line[2], $les['f_locations']);
 	$lines = array();
 	foreach ($line as $items) if (count($items)) $lines[] = implode('/', $items);
+	return $lines;
+}
+
+// html to plain text (for json and ical)
+function plain($html) {
+	return trim(html_entity_decode(strip_tags($html), ENT_QUOTES|ENT_HTML5, 'UTF-8'));
+}
+
+function schedule_block($item, $bw) {
+	$les = $item['les'];
+	$lines = schedule_lines($les);
 
 	$title = hhmm($les['f_t']).'-'.hhmm($les['f_t'] + $les['f_dur']);
 	if ($bw == 'w' && $les['f_change'] != '') $title .= ' '.$les['f_change'];
@@ -682,5 +692,69 @@ function schedule_week_grid($items, $bw, $sisy_id, $thismonday, $days = array(1,
 		$headers[] = $h;
 	}
 	return schedule_grid(array_values($columns), $headers, $sisy_id, count($days) == 1 ? ' eendag' : '');
+}
+// a key in a url (json.php, ical.php) that gives access like the cookie of
+// $access_info, for programs and calendars that can't use the cookie:
+// <access_id>-<hmac>; it stops working when the access token is removed
+function feed_key($access_info) {
+	return $access_info['access_id'].'-'.substr(hash_hmac('sha256', 'feed|'.$access_info['access_id'],
+		config('PERMALINK_SECRET').$access_info['access_token']), 0, 32);
+}
+
+// the access info of the key in the url (feed_key) or else of the cookie
+function feed_access_info() {
+	if (isset($_GET['key']) && preg_match('/^([0-9]+)-([0-9a-f]{32})$/', $_GET['key'], $m)) {
+		$access_info = db_single_row(<<<EOQ
+			SELECT * FROM access
+			JOIN entities USING (entity_id)
+			JOIN users USING (entity_id)
+			WHERE access_id = ?
+			EOQ, $m[1]);
+		if ($access_info && hash_equals(feed_key($access_info), $_GET['key'])) return $access_info;
+		return NULL;
+	}
+	return get_access_info();
+}
+
+// the globals that the helpers (add, add_lv, make_link) use for the
+// entities of schedule_resolve()
+function schedule_globals($ent) {
+	global $entity_type, $entity_name, $entity_multiple, $isWhat;
+	$entity_type = $ent['type'];
+	$entity_name = $ent['name'];
+	$entity_multiple = $ent['multiple'];
+	$isWhat = isset($ent['isWhat']) ? $ent['isWhat'] : NULL;
+}
+
+// the lesson period of a start time in the time axis of the project (the
+// first column that has a lesson period starting then), NULL if none
+function schedule_period($axis, $start) {
+	foreach ($axis['entries'] as $entries)
+		if (isset($entries[$start]) && ctype_digit((string)$entries[$start])) return (int)$entries[$start];
+	return NULL;
+}
+
+// an item of schedule_lessons() as plain data (json.php, ical.php)
+function schedule_item_data($item, $thismonday, $axis) {
+	$les = $item['les'];
+	$list = function ($s) { return $s == '' ? array() : explode(',', $s); };
+	$hhmm = function ($t) { return sprintf('%02d:%02d', intdiv($t, 3600), intdiv($t%3600, 60)); };
+	return array(
+		'date' => date('Y-m-d', strtotime('+'.($item['day'] - 1).' days', $thismonday)),
+		'day' => $item['day'],
+		'start' => $hhmm($item['start']),
+		'end' => $hhmm((int)$les['f_t'] + (int)$les['f_dur']),
+		'period' => $les['f_u'] > 0 ? (int)$les['f_u'] : schedule_period($axis, $item['start']),
+		'groups' => $list($les['f_groups']),
+		'subjects' => $list($les['f_subjects']),
+		'teachers' => $list($les['f_teachers']),
+		'locations' => $list($les['f_locations']),
+		'status' => $item['status'],
+		'comment' => plain($item['comment']),
+		'change' => (string)$les['f_change'],
+		'enrollment' => $item['mark'],
+		'summary' => plain(implode(' / ', schedule_lines($les))),
+		'zid' => (int)$les['zid'],
+		'appointment' => (int)$les['f_azid']);
 }
 ?>
