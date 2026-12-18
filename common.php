@@ -280,8 +280,10 @@ function update_user($userinfo, $sisy_zid = NULL) {
 			$entity_id, $sisy_id);
 	}
 
-	if (field($userinfo, 'archived'))
-		db_exec('UPDATE entities SET entity_visible = 0 WHERE entity_id = ?', $entity_id);
+	// archived users are invisible (not in the lists); users that come back
+	// (e.g. a removed student, see search_student_on_name()) are visible again
+	db_exec('UPDATE entities SET entity_visible = ? WHERE entity_id = ?',
+		field($userinfo, 'archived') ? 0 : 1, $entity_id);
 
 	$user_id = db_get_id('user_id', 'users', 'entity_id', $entity_id);
 
@@ -1302,8 +1304,26 @@ function search_location_on_name($entity_name) {
 	return search_on_name_typed($entity_name, 'LOKAAL');
 }
 
+// a student in the appointments that is not (or no longer) in the users of
+// Zermelo (e.g. removed from the school): kept as an invisible PERSOON (not
+// in the lists, no names) instead of failing the update; update_user()
+// makes him visible again if he comes back
 function search_student_on_name($entity_name) {
-	return search_on_name_typed($entity_name, 'PERSOON');
+	$id = db_single_field("SELECT entity_id FROM entities WHERE entity_name = ? AND entity_type = 'PERSOON'",
+		$entity_name);
+	if ($id) return $id;
+	$id = db_get_entity_id($entity_name, 'PERSOON');
+	db_exec('UPDATE entities SET entity_visible = 0 WHERE entity_id = ?', $id);
+	$user_id = db_get_id('user_id', 'users', 'entity_id', $id);
+	db_exec(<<<EOQ
+		UPDATE users SET firstName = '', prefix = '', lastName = '', isStudent = 1, isEmployee = 0,
+			isFamilyMember = 0, isSchoolScheduler = 0, isSchoolLeader = 0, isStudentAdministrator = 0,
+			isTeamLeader = 0, isSectionLeader = 0, isMentor = 0, isParentTeacherNightScheduler = 0,
+			isDean = 0
+		WHERE user_id = ?
+		EOQ, $user_id);
+	echo("student $entity_name is not in the users of Zermelo: kept as an invisible user (entity_id=$id)\n");
+	return $id;
 }
 
 function db_get_text_id($text) {
