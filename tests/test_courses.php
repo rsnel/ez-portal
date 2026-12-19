@@ -2,7 +2,7 @@
 <?php
 // run with: php tests/test_courses.php
 $src = file_get_contents(dirname(__FILE__).'/../courses.php');
-foreach (array('course_members_of', 'course_members_walk', 'structure_of', 'mask_names', 'course_members_diff') as $fn) {
+foreach (array('course_members_of', 'course_members_walk', 'structure_of', 'has_list_items', 'mask_names', 'course_members_diff') as $fn) {
 	if (!preg_match('/\nfunction '.$fn.'\(.*?\n}\n/s', $src, $m)) die("$fn not found\n");
 	eval($m[0]);
 }
@@ -54,5 +54,11 @@ check(course_members_diff($current, array('1|10|student' => 'mandatory||2000',
 	'other involvement, left and joined');
 check(course_members_diff(array(), array('1|10|student' => 'x')), array(array(), array('1|10|student')),
 	'first run');
+// a project that is not filled in yet: a status and empty lists
+$empty = array('status' => array('code' => 2000, 'nl' => 'x', 'en' => 'x'), 'participations' => array());
+check(has_list_items($empty), false, 'empty course: no members');
+check(has_list_items(array('status' => array('code' => 1), 'participations' => array(array('userCode' => 'x')))), true,
+	'course with participations');
+check(has_list_items(array(array('userCode' => 'x'))), true, 'plain list of members');
 exit($failures ? 1 : 0);
 ?>

@@ -73,6 +73,15 @@ function course_members_walk($a, $status, &$out, $depth) {
 		course_members_walk($v, $status, $out, $depth + 1);
 }
 
+// does a value contain a non-empty list (at any depth)? the members of a
+// course are in lists; an empty course has only a status and empty lists
+function has_list_items($v) {
+	if (!is_array($v) || !count($v)) return false;
+	if (array_keys($v) === range(0, count($v) - 1)) return true;
+	foreach ($v as $x) if (has_list_items($x)) return true;
+	return false;
+}
+
 // the structure of a value without the data (for a diagnosis): keys and
 // types, lists shown by their first element
 function structure_of($v, $depth = 0) {
@@ -210,18 +219,25 @@ foreach ($sisys as $sisy) {
 		$current["{$r['course_id']}|{$r['entity_id']}|{$r['member_role']}"] =
 			array($r['course_member_id'], $r['involvement'].'|'.$r['relations'].'|'.$r['status_code']);
 
-	// courses but no members at all: the structure is not what we expect,
-	// show it (without data) and don't touch the stored memberships
+	// courses but no members at all
 	if (count($data) && !count($desired)) {
 		db_rollback();
+		// a project that is not filled in yet (e.g. next school year): the
+		// lists of members are all empty; nothing to do, not an error
 		$with = NULL;
-		foreach ($data as $c) if ((isset($c['students']) && $c['students']) ||
-			(isset($c['teachers']) && $c['teachers'])) { $with = $c; break; }
+		foreach ($data as $c) if (has_list_items(isset($c['students']) ? $c['students'] : NULL) ||
+			has_list_items(isset($c['teachers']) ? $c['teachers'] : NULL)) { $with = $c; break; }
+		if (!$with) {
+			echo("{$sisy['sisy_project']} (sisy_zid={$sisy['sisy_zid']}): ".count($data).
+				" courses, no members yet\n");
+			continue;
+		}
+		// there are members, but we don't find them: the structure is not
+		// what we expect, show it (without data), don't touch the stored ones
 		echo("ERROR {$sisy['sisy_project']} (sisy_zid={$sisy['sisy_zid']}): ".count($data).
-			" courses but no members found; structure of ".($with ? 'a course with members' :
-			'the first course (no course has students or teachers)').":\n".
-			json_encode(structure_of($with ? $with : $data[0]), JSON_PRETTY_PRINT)."\n");
-		if ($with) $failed++;
+			" courses but no members found; structure of a course with members:\n".
+			json_encode(structure_of($with), JSON_PRETTY_PRINT)."\n");
+		$failed++;
 		continue;
 	}
 
